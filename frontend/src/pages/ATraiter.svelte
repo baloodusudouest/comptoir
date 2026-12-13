@@ -6,6 +6,7 @@
   import { api } from '$lib/api.js'
   import { recharger } from '$lib/donnees.svelte.js'
   import { Button } from '$lib/components/ui/button/index.js'
+  import AllerALaTuile from '$lib/services/AllerALaTuile.svelte'
 
   let { sous = '' } = $props()
   let donnees = $state(null)
@@ -44,6 +45,7 @@
 </script>
 
 {#if !sous}
+  <AllerALaTuile pret={donnees != null} />
   <h1 class="titre mb-6">À traiter</h1>
   {#if erreur}<p class="text-destructive" role="alert">{erreur}</p>{/if}
   {#if donnees}
@@ -53,7 +55,7 @@
     {:else}
       <ul aria-label="Questions" class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {#each pleines as t (t.type)}
-          <li>
+          <li id={t.type}>
             <a href={`#/a-traiter/${t.type}`} class="flex h-full flex-col justify-between gap-6 rounded-2xl border bg-card p-5 hover:border-primary/60">
               <span class="chiffre text-5xl text-primary">{t.nombre}</span>
               <span class="font-medium">{t.nom}</span>

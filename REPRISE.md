@@ -4,6 +4,8 @@
 
 > **0.8.4 (12 décembre 2026)** : garde du socle 0.12.5, une adresse `/api`, `/ha`, `/externe` inconnue répond 404 (audit « 20 signes »). Jamais essayé sur la vraie installation.
 
+## État (13/12/2026) — 0.9.0 : contrat 4, « À traiter » lu par l'Anneau (socle 0.14.0, `app/maison.py` 0.12.0, copies signées non retouchées). `A_TRAITER = maison.monter_a_traiter(...)` après `monter_services` dans `main.py` ; `_tuiles_a_traiter()` réutilise `_elements_a_traiter()` / `_tuiles_de()` de l'écran (ids `recette`, `ingredient`, `origine`, `evoque`, lien `#/a-traiter`). Le middleware `oublier_a_traiter` appelle `A_TRAITER.oublier()` après toute écriture `/api/` (POST, PUT, DELETE) ; les questions que la tâche de fond (origines, lieux évoqués) ajoute seule n'apparaissent à l'Anneau qu'au bout du calcul gardé (60 s). Écran : `AllerALaTuile` dans `pages/ATraiter.svelte`. Tests : `tests/test_a_traiter_anneau.py`, `test_ecran.py::test_a_traiter_ouvert_sur_une_tuile`. Jamais essayé sur la vraie installation.
+
 ## État (23/11/2026) — 0.8.3 : listes déroulantes lisibles en sombre (`frontend/src/app.css`, bloc « Listes déroulantes (socle 0.12.2) » : `select option, select optgroup` aux couleurs `--popover`). Jamais essayé sur la vraie installation.
 
 ## État (22/11/2026) — 0.8.2 : barre d'onglets collée en bas sur iPhone (`App.svelte`, classes du socle 0.12.1 : `fixed inset-x-0 bottom-0 … pb-[calc(0.375rem+env(safe-area-inset-bottom))]`, `md:right-auto md:justify-start`). Jamais essayé sur la vraie installation.

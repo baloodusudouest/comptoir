@@ -1,5 +1,11 @@
 # Journal des versions
 
+## 0.9.0 — 13 décembre 2026 (contrat 4 : « À traiter » lu par l'Anneau)
+- **Contrat 4 : nombres « À traiter » lus par l'Anneau ; maison.py 0.12.0** (socle 0.14.0). `GET /api/maison/a-traiter` (session ou `ANNEAU_CLE`, jamais le jeton commun) publie les tuiles de l'écran « À traiter » : « Recettes à vérifier », « Nouveaux ingrédients », « Origines à vérifier », « Lieux évoqués ambigus ». Le calcul est celui de l'écran (`_elements_a_traiter` et `_tuiles_de`, une seule requête) ; lien `#/a-traiter`.
+- L'écran porte `id="recette"`, `id="ingredient"`, `id="origine"`, `id="evoque"` sur ses tuiles et `AllerALaTuile` (commun, signé) : `#/a-traiter?tuile=<id>` défile jusqu'à la tuile.
+- Après chaque écriture de l'API (POST, PUT, DELETE), le calcul de l'Anneau est oublié (`A_TRAITER.oublier()`, un seul endroit : middleware `oublier_a_traiter`).
+- Tests : `tests/test_a_traiter_anneau.py`, `test_a_traiter_ouvert_sur_une_tuile` (écran). **Jamais essayé sur la vraie installation.**
+
 ## 0.8.4 — 12 décembre 2026 (adresses de programme inconnues : 404)
 - **Garde du socle 0.12.5** (audit « 20 signes » du 12/12/2026) : `/api/…`, `/ha/…` ou `/externe/…` inconnue répond 404 en JSON « Adresse inconnue. » au lieu de la page d'accueil en 200 (l'écran restait sur « Lecture… »). Test `tests/test_adresses_inconnues.py`. **Jamais essayé sur la vraie installation.**
 

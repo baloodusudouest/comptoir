@@ -187,6 +187,18 @@ def test_a_traiter_et_reglages(navigateur, adresse, taille):
 
 
 @pytest.mark.parametrize("taille", TAILLES)
+def test_a_traiter_ouvert_sur_une_tuile(navigateur, adresse, taille):
+    """Contrat 4 : l'Anneau ouvre « #/a-traiter?tuile=<id> » ; l'écran « À traiter » s'affiche, la tuile existe."""
+    page, erreurs = ouvrir(navigateur, adresse, taille)
+    page.goto(adresse + "/#/a-traiter?tuile=ingredient")
+    page.get_by_role("heading", name="À traiter").wait_for()
+    page.locator("#ingredient").wait_for()
+    assert page.locator("#ingredient").get_by_text("Nouveaux ingrédients").count() == 1
+    sans_debordement(page)
+    assert erreurs == []
+
+
+@pytest.mark.parametrize("taille", TAILLES)
 def test_reglages_et_restaurer(navigateur, adresse, taille):
     """Tuile Réglages (interrupteur remis comme trouvé) et tuile Restaurer (comparer sans appliquer : serveur partagé)."""
     page, erreurs = ouvrir(navigateur, adresse, taille)

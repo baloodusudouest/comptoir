@@ -592,13 +592,29 @@ def retirer_equivalence(a: str, b: str):
 TYPES = {"recette": "Recettes à vérifier", "ingredient": "Nouveaux ingrédients", "origine": "Origines à vérifier", "evoque": "Lieux évoqués ambigus"}
 
 
+def _elements_a_traiter() -> list[dict]:
+    """Les questions en attente (une ligne par question). Une seule requête, pour l'écran ET pour l'Anneau (contrat 4)."""
+    return B().lire("""SELECT t.*, r.titre recette_titre, r.texte_original, l.titre livre FROM a_traiter t
+                       LEFT JOIN recette r ON r.id = t.recette_id LEFT JOIN livre l ON l.id = r.livre_id
+                       WHERE t.resolu_le IS NULL AND (t.recette_id IS NULL OR (l.supprime_le IS NULL AND r.etat != 'ignore'))
+                       ORDER BY t.id""")
+
+
+def _tuiles_de(elements: list[dict]) -> list[dict]:
+    """Une tuile par type de question, avec son nombre : le calcul de l'écran « À traiter »."""
+    return [{"type": t, "nom": nom, "nombre": sum(1 for e in elements if e["type"] == t)} for t, nom in TYPES.items()]
+
+
+def _tuiles_a_traiter() -> list[dict]:
+    """Contrat 4 : les mêmes tuiles que l'écran, sous la forme lue par l'Anneau. L'id est celui de l'élément du DOM
+    (`id="recette"`, `id="ingredient"`, `id="origine"`, `id="evoque"`) ; les libellés sont génériques."""
+    return [{"id": t["type"], "nom": t["nom"], "nombre": t["nombre"]} for t in _tuiles_de(_elements_a_traiter())]
+
+
 @app.get("/api/a-traiter")
 def a_traiter():
     lieux = ETAT["lieux"]
-    elements = B().lire("""SELECT t.*, r.titre recette_titre, r.texte_original, l.titre livre FROM a_traiter t
-                           LEFT JOIN recette r ON r.id = t.recette_id LEFT JOIN livre l ON l.id = r.livre_id
-                           WHERE t.resolu_le IS NULL AND (t.recette_id IS NULL OR (l.supprime_le IS NULL AND r.etat != 'ignore'))
-                           ORDER BY t.id""")
+    elements = _elements_a_traiter()
     arbre = ETAT["arbre"]
     inconnus: dict[str, set[int]] = {}
     for l in B().lire("SELECT recette_id, nom FROM ligne WHERE ingredient IS NULL"):
@@ -612,8 +628,7 @@ def a_traiter():
         if e["type"] == "origine":
             for c in e["donnees"].get("candidats", []):
                 c["chemin"] = lieux.chemin(c["lieu"]) if c.get("lieu") else None
-    tuiles = [{"type": t, "nom": nom, "nombre": sum(1 for e in elements if e["type"] == t)} for t, nom in TYPES.items()]
-    return {"tuiles": tuiles, "elements": elements}
+    return {"tuiles": _tuiles_de(elements), "elements": elements}
 
 
 def _resoudre(id_: int) -> None:
@@ -847,6 +862,20 @@ SERVICES.ajouter(
     essai=_essai_mistral, guide={"note": TEXTES_SOURCES["mistral"]["role"]})
 # Monté APRÈS la garde (plus haut) : le dernier middleware ajouté passe en premier.
 maison.monter_services(app, SERVICES, lambda r: "sessions" in ETAT and ETAT["sessions"].connecte(r.cookies))
+# Contrat 4 (socle 0.12.0) : « À traiter » lu par l'Anneau, sur GET /api/maison/a-traiter (session ou ANNEAU_CLE).
+A_TRAITER = maison.monter_a_traiter(app, _tuiles_a_traiter,
+                                    lambda r: "sessions" in ETAT and ETAT["sessions"].connecte(r.cookies),
+                                    lien="#/a-traiter")
+
+
+@app.middleware("http")
+async def oublier_a_traiter(request: Request, appel):
+    """Après tout geste d'écriture de l'écran (réponse à une question, import, suppression, correction d'une recette,
+    annulation au journal…), l'Anneau doit voir le nouveau nombre tout de suite, pas jusqu'à une minute plus tard."""
+    reponse = await appel(request)
+    if request.method in ("POST", "PUT", "DELETE", "PATCH") and request.url.path.startswith("/api/"):
+        A_TRAITER.oublier()
+    return reponse
 
 
 # ================================================================ réglages d'usage, sauvegarde et restauration (contrat 1)

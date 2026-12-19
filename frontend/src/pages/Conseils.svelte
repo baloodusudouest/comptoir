@@ -5,6 +5,7 @@
   import { onMount } from 'svelte'
   import ArrowLeft from '@lucide/svelte/icons/arrow-left'
   import Search from '@lucide/svelte/icons/search'
+  import Repliable from '$lib/components/Repliable.svelte'
   import { api } from '$lib/api.js'
 
   let { id = null } = $props()
@@ -105,9 +106,9 @@
     {/if}
     <div class="grid gap-8">
       {#each parTheme as g (g.theme)}
-        <section aria-labelledby={`theme-${g.theme}`}>
-          <h2 id={`theme-${g.theme}`} class="mb-2 text-lg font-semibold">{g.theme}</h2>
-          <ul class="grid gap-x-8 md:grid-cols-2">
+        <section aria-label={g.theme}>
+          <Repliable titre={g.theme} nombre={g.conseils.length}>
+          <ul class="grid gap-x-8 px-2 md:grid-cols-2">
             {#each g.conseils as c (c.id)}
               <li class="border-t">
                 <a href={`#/cocktails/conseils/${c.id}`} class="block py-3.5 hover:text-primary">
@@ -120,6 +121,7 @@
               </li>
             {/each}
           </ul>
+          </Repliable>
         </section>
       {/each}
     </div>

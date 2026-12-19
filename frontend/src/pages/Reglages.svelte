@@ -11,6 +11,7 @@
   import { api } from '$lib/api.js'
   import { recharger } from '$lib/donnees.svelte.js'
   import { Button } from '$lib/components/ui/button/index.js'
+  import Repliable from '$lib/components/Repliable.svelte'
 
   let { session, deconnecter } = $props()
   let livres = $state([])
@@ -164,7 +165,7 @@
     recharger()
   }
   onMount(async () => { await Promise.all([charger(), chargerReglages()]); ingredients = await api.get('/api/ingredients') })
-  const bloc = 'max-w-3xl rounded-2xl border bg-card p-5'
+  const bloc = 'min-w-0 max-w-3xl rounded-2xl border bg-card p-5'
 </script>
 
 <h1 class="titre mb-6">Réglages</h1>
@@ -208,7 +209,8 @@
       {#if !apercu.differences.length}
         <p class="mt-3 text-sm" role="status">Rien ne diffère : les réglages actuels sont ceux de cette sauvegarde.</p>
       {:else}
-        <ul aria-label="Différences avec la sauvegarde" class="mt-3 divide-y text-sm">
+        <Repliable class="mt-3" titre="Différences avec la sauvegarde" nombre={apercu.differences.length}>
+        <ul aria-label="Différences avec la sauvegarde" class="divide-y text-sm">
           {#each apercu.differences as d (d.cle)}
             <li class="flex flex-wrap justify-between gap-x-4 gap-y-1 py-2">
               <span class="min-w-0 font-medium">{d.nom}</span>
@@ -216,6 +218,7 @@
             </li>
           {/each}
         </ul>
+        </Repliable>
         <div class="mt-3 flex flex-wrap gap-2">
           <Button onclick={restaurerReglages} disabled={restauration}><RotateCcw class="size-4" /> Restaurer ces réglages</Button>
           <Button variant="ghost" onclick={() => (apercu = null)}>Garder les actuels</Button>
@@ -250,7 +253,8 @@
     {#if !livres.length}
       <p class="mt-3 text-sm text-muted-foreground">Aucun livre. Les EPUB fabriqués par Scriptorium portent les pages du livre papier ; un EPUB protégé par DRM ne peut pas être lu.</p>
     {:else}
-      <ul aria-label="Livres importés" class="mt-3 divide-y">
+      <Repliable class="mt-3" titre="Livres importés" nombre={livres.length}>
+      <ul aria-label="Livres importés" class="divide-y">
         {#each livres as l (l.id)}
           <li class="flex items-center justify-between gap-3 py-3">
             <span class="min-w-0">
@@ -261,6 +265,7 @@
           </li>
         {/each}
       </ul>
+      </Repliable>
     {/if}
     {#if aSupprimer}
       <div class="mt-3 rounded-xl border border-destructive/60 p-4" role="alertdialog" aria-labelledby="titre-confirmer">
@@ -278,9 +283,9 @@
   </section>
 
   {#if corbeille.length}
-    <section class={bloc} aria-labelledby="titre-corbeille">
-      <h2 id="titre-corbeille" class="text-lg font-semibold">Corbeille</h2>
-      <ul class="mt-2 divide-y">
+    <section class="mt-4 min-w-0 max-w-3xl" aria-label="Corbeille">
+      <Repliable titre="Corbeille" nombre={corbeille.length}>
+      <ul class="divide-y">
         {#each corbeille as c (c.id)}
           <li class="flex items-center justify-between gap-3 py-3">
             <span class="min-w-0"><span class="block font-medium">{c.titre}</span>
@@ -292,6 +297,7 @@
           </li>
         {/each}
       </ul>
+      </Repliable>
     </section>
   {/if}
 
@@ -299,12 +305,14 @@
     <h2 id="titre-equivalences" class="text-lg font-semibold">Équivalences d'ingrédients</h2>
     <p class="mt-1 text-sm text-muted-foreground">Deux ingrédients qui se remplacent l'un l'autre chez toi, dans les deux sens (par exemple, sirop de sucre et sirop d'agave).</p>
     {#if equivalences.length}
-      <ul class="mt-2 divide-y">
+      <Repliable class="mt-2" titre="Équivalences déclarées" nombre={equivalences.length}>
+      <ul class="divide-y">
         {#each equivalences as e}
           <li class="flex items-center justify-between gap-3 py-2"><span>{e.nom_a} = {e.nom_b}</span>
             <Button variant="ghost" size="sm" aria-label={`Retirer ${e.nom_a} = ${e.nom_b}`} onclick={() => retirerEquivalence(e)}><X class="size-4" /></Button></li>
         {/each}
       </ul>
+      </Repliable>
     {/if}
     <div class="mt-3 flex flex-wrap items-center gap-2">
       <input list="liste-ingredients" bind:value={eqA} placeholder="Ingrédient" aria-label="Premier ingrédient" class="h-10 w-56 rounded-lg border border-input bg-transparent px-3" />
@@ -315,12 +323,15 @@
     <datalist id="liste-ingredients">{#each ingredients.filter((i) => i.niveau !== 'categorie') as i}<option value={i.chemin.join(' › ')}></option>{/each}</datalist>
   </section>
 
-  <section class={bloc} aria-labelledby="titre-journal">
-    <h2 id="titre-journal" class="text-lg font-semibold">Journal</h2>
+  <section class="mt-4 min-w-0 max-w-3xl" aria-label="Journal">
     {#if !journal.length}
-      <p class="mt-1 text-sm text-muted-foreground">Rien encore : le journal note chaque import, suppression, correction et rattachement.</p>
+      <div class={bloc}>
+        <h2 class="text-lg font-semibold">Journal</h2>
+        <p class="mt-1 text-sm text-muted-foreground">Rien encore : le journal note chaque import, suppression, correction et rattachement.</p>
+      </div>
     {:else}
-      <ul class="mt-2 divide-y text-sm">
+      <Repliable titre="Journal" nombre={journal.length}>
+      <ul class="divide-y text-sm">
         {#each journal as j (j.id)}
           <li class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2">
             <span class="min-w-0"><span class="font-medium">{noms[j.action] ?? j.action}</span> : {j.cible}{#if j.detail}{' '}<span class="text-muted-foreground">({j.detail})</span>{/if}</span>
@@ -333,6 +344,7 @@
           </li>
         {/each}
       </ul>
+      </Repliable>
     {/if}
   </section>
 </div>

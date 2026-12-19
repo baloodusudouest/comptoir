@@ -7,6 +7,7 @@
   import List from '@lucide/svelte/icons/list'
   import { etat, nomsLieux, vues } from '$lib/donnees.svelte.js'
   import CarteCocktail from '$lib/components/CarteCocktail.svelte'
+  import Repliable from '$lib/components/Repliable.svelte'
   import CarteMonde from '$lib/components/CarteMonde.svelte'
 
   let { sous = '', detail = null } = $props()
@@ -139,12 +140,15 @@
       </div>
       <section aria-live="polite" class="min-w-0">
         {#if choisi}
-          <h2 class="mb-4 text-lg font-medium">{etat.lieux.get(choisi).chemin.join(' › ')}</h2>
-          <ul aria-label="Recettes du lieu" class="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3">
-            {#each recettesChoisies as r (r.id)}
-              <li><CarteCocktail recette={r} manque={etat.presque.get(r.id)} /></li>
-            {/each}
-          </ul>
+          {#key choisi}
+          <Repliable titre={etat.lieux.get(choisi).chemin.join(' › ')} nombre={recettesChoisies.length}>
+            <ul aria-label="Recettes du lieu" class="grid grid-cols-2 gap-x-4 gap-y-6 p-2 sm:grid-cols-3">
+              {#each recettesChoisies as r (r.id)}
+                <li><CarteCocktail recette={r} manque={etat.presque.get(r.id)} /></li>
+              {/each}
+            </ul>
+          </Repliable>
+          {/key}
         {:else}
           <p class="text-muted-foreground">Choisis un lieu pour voir ses cocktails.</p>
         {/if}

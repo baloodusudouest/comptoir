@@ -71,6 +71,7 @@ def test_au_bar(navigateur, adresse, taille):
     assert faisables.count() >= 3
     assert page.get_by_text("Cocktails du port, p. 11").first.is_visible()      # livre et page du livre papier
     page.get_by_text("Une bouteille pour en débloquer le plus").wait_for()
+    page.locator("summary", has_text="Il te manque 1 ou 2 ingrédients").click()   # plus de 5 : replié au départ (socle 0.15.0)
     page.get_by_text("Il manque ginger beer").wait_for()
     # Filtre « Sans alcool » : ne restent que les recettes sans alcool
     page.get_by_role("button", name="Sans alcool").click()
@@ -251,7 +252,7 @@ def test_connexion_des_services(navigateur, adresse, taille):
 def test_conseils_et_rubriques_du_livre(navigateur, adresse, taille):
     page, erreurs = ouvrir(navigateur, adresse, taille)
     page.goto(adresse + "/#/cocktails/conseils")
-    page.get_by_role("heading", name="Glace", exact=True).wait_for()             # le thème
+    page.locator("summary", has_text="Glace").first.wait_for()                  # le thème (liste repliable)
     sans_debordement(page)
     page.get_by_role("link", name="Glace").first.click()
     page.get_by_role("heading", name="Glace", level=2).wait_for()
@@ -307,5 +308,26 @@ def test_preparer_en_litres(navigateur, adresse, taille):
     page.get_by_role("link", name="Préparer").click()                              # le volume suit dans Préparer
     page.get_by_text("1,15 l", exact=False).first.wait_for()
     assert page.get_by_label("Nombre de litres").input_value() == "2,1"
+    sans_debordement(page)
+    assert erreurs == []
+
+
+@pytest.mark.parametrize("taille", TAILLES)
+def test_liste_de_plus_de_cinq_elements_repliee_puis_ouverte(navigateur, adresse, taille):
+    """Socle 0.15.0 : « Il te manque 1 ou 2 ingrédients » (plus de 5 cocktails) part repliée avec son nombre, s'ouvre au clic."""
+    page, erreurs = ouvrir(navigateur, adresse, taille)
+    en_tete = page.locator("details[data-repliable] > summary", has_text="Il te manque 1 ou 2 ingrédients")
+    en_tete.wait_for()
+    bloc = en_tete.locator("xpath=..")
+    assert bloc.get_attribute("open") is None
+    nombre = int(en_tete.locator("span.tabular-nums").inner_text())
+    assert nombre > 5
+    assert not page.locator("ul[aria-label='Il manque 1 ou 2 ingrédients']").is_visible()
+    en_tete.click()
+    liste = page.locator("ul[aria-label='Il manque 1 ou 2 ingrédients'] > li")
+    liste.first.wait_for()
+    assert liste.count() == nombre
+    en_tete.click()                                    # un second clic la referme
+    assert bloc.get_attribute("open") is None
     sans_debordement(page)
     assert erreurs == []

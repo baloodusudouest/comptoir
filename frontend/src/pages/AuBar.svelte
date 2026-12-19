@@ -8,6 +8,7 @@
   import Check from '@lucide/svelte/icons/check'
   import { api } from '$lib/api.js'
   import { etat, recharger, nomsLieux } from '$lib/donnees.svelte.js'
+  import Repliable from '$lib/components/Repliable.svelte'
   import Zeste from '$lib/components/Zeste.svelte'
   import CarteCocktail from '$lib/components/CarteCocktail.svelte'
 
@@ -83,9 +84,9 @@
 </div>
 
 {#if etat.debloque.length}
-  <section aria-labelledby="titre-debloque" class="mb-10 rounded-2xl border bg-card p-5">
-    <h2 id="titre-debloque" class="text-lg font-medium">Une bouteille pour en débloquer le plus</h2>
-    <ul class="mt-3 grid gap-2 sm:grid-cols-3">
+  <section aria-label="Une bouteille pour en débloquer le plus" class="mb-10">
+    <Repliable titre="Une bouteille pour en débloquer le plus" nombre={etat.debloque.length}>
+    <ul class="grid gap-2 sm:grid-cols-3">
       {#each etat.debloque as d (d.ingredient)}
         <li class="flex items-center justify-between gap-3 rounded-xl bg-secondary/60 px-4 py-3">
           <span class="min-w-0">
@@ -99,6 +100,7 @@
         </li>
       {/each}
     </ul>
+    </Repliable>
   </section>
 {/if}
 
@@ -118,12 +120,13 @@
 </section>
 
 {#if presque.length}
-  <section aria-labelledby="titre-presque">
-    <h2 id="titre-presque" class="mb-4 text-lg font-medium">Il te manque 1 ou 2 ingrédients <span class="font-normal text-muted-foreground">{presque.length}</span></h2>
+  <section aria-label="Il te manque 1 ou 2 ingrédients">
+    <Repliable titre="Il te manque 1 ou 2 ingrédients" nombre={presque.length}>
     <ul aria-label="Il manque 1 ou 2 ingrédients" class="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
       {#each presque as r (r.id)}
         <li><CarteCocktail recette={r} manque={etat.presque.get(r.id)} /></li>
       {/each}
     </ul>
+    </Repliable>
   </section>
 {/if}

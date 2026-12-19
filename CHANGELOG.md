@@ -1,5 +1,17 @@
 # Journal des versions
 
+## 0.10.0 — 19 décembre 2026 (listes repliables)
+- Composant commun `Repliable` (socle 0.15.0, `frontend/src/lib/components/Repliable.svelte`, copie du socle) : les listes de l'appli sont dans un bloc repliable, **ouvert au départ jusqu'à 5 éléments, replié au-delà**, sans mémoire de l'état (choix de Julien du 19/12/2026). Aucun autre comportement, texte ou donnée ne change. Aucun import adapté : `$lib`, `cn` et lucide existent ici.
+- Listes passées dans `Repliable` (écran › liste) :
+  - Au bar › « Une bouteille pour en débloquer le plus » ; Au bar › « Il te manque 1 ou 2 ingrédients ».
+  - Cocktails › Lieux › « Recettes du lieu » (une liste par lieu choisi).
+  - Conseils › une liste par thème (le titre du thème est l'en-tête du bloc).
+  - Réglages › Différences avec la sauvegarde ; Livres importés ; Corbeille ; Équivalences déclarées ; Journal.
+- Laissées telles quelles : navigation, grille de tuiles de « À traiter » et de Connexion ; « Faisables maintenant » et « Recettes » (listes principales de leurs écrans) ; arbre des lieux (navigation) ; « À traiter » › liste des questions (liste principale, chaque carte porte ses actions) ; Mon bar (cases à cocher = choix d'un formulaire) ; fiche d'un cocktail (ingrédients, étapes : contenu de la recette) ; `<select>`, `<datalist>`, interrupteurs de forme et listes inline ; `Services.svelte` et `FicheService.svelte` (copies du socle, ne pas modifier ici).
+- Réglages : les sections de la grille reçoivent `min-w-0` (un titre de bloc repliable ne doit pas élargir la page sur iPhone).
+- Tests : `test_liste_de_plus_de_cinq_elements_repliee_puis_ouverte` (PC et iPhone) ; `test_au_bar` ouvre « Il te manque… » avant d'y lire ; `test_conseils_et_rubriques_du_livre` cherche le thème par l'en-tête du bloc (les thèmes n'ont plus de titre `h2`).
+- **Jamais essayé sur la vraie installation** : l'affichage sur PC et iPhone réels.
+
 ## 0.9.0 — 13 décembre 2026 (contrat 4 : « À traiter » lu par l'Anneau)
 - **Contrat 4 : nombres « À traiter » lus par l'Anneau ; maison.py 0.12.0** (socle 0.14.0). `GET /api/maison/a-traiter` (session ou `ANNEAU_CLE`, jamais le jeton commun) publie les tuiles de l'écran « À traiter » : « Recettes à vérifier », « Nouveaux ingrédients », « Origines à vérifier », « Lieux évoqués ambigus ». Le calcul est celui de l'écran (`_elements_a_traiter` et `_tuiles_de`, une seule requête) ; lien `#/a-traiter`.
 - L'écran porte `id="recette"`, `id="ingredient"`, `id="origine"`, `id="evoque"` sur ses tuiles et `AllerALaTuile` (commun, signé) : `#/a-traiter?tuile=<id>` défile jusqu'à la tuile.

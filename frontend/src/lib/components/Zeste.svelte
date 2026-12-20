@@ -1,5 +1,5 @@
 <script>
-  // Signature de Comptoir : un fin cercle de zeste d'orange autour du nombre de cocktails faisables.
+  // Signature de Comptoir : un fin cercle autour du nombre de cocktails faisables.
   // L'arc rempli montre la part des recettes qu'on peut faire ce soir.
   let { valeur = 0, total = 0, libelle = '' } = $props()
   const r = 54
@@ -19,7 +19,7 @@
     {/each}
   </svg>
   <figcaption class="text-center">
-    <span class="chiffre block text-5xl">{valeur}</span>
-    <span class="mt-1 block text-xs text-muted-foreground">{libelle}</span>
+    <span class="chiffre block text-affiche">{valeur}</span>
+    <span class="mt-1 block text-petit text-muted-foreground">{libelle}</span>
   </figcaption>
 </figure>

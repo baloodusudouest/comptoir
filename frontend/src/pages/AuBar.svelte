@@ -8,7 +8,9 @@
   import Check from '@lucide/svelte/icons/check'
   import { api } from '$lib/api.js'
   import { etat, recharger, nomsLieux } from '$lib/donnees.svelte.js'
+  import { Button } from '$lib/components/ui/button/index.js'
   import Repliable from '$lib/components/Repliable.svelte'
+  import Attente from '$lib/components/Attente.svelte'
   import Zeste from '$lib/components/Zeste.svelte'
   import CarteCocktail from '$lib/components/CarteCocktail.svelte'
 
@@ -52,7 +54,7 @@
         {etat.recettes.length} recettes dans tes livres. Ce soir, ton bar en permet {etat.faisables.size}.
       {/if}
     </p>
-    <label class="mt-4 flex h-11 max-w-md items-center gap-2 rounded-full border border-input bg-card px-4 focus-within:border-ring">
+    <label class="mt-4 flex h-(--hauteur-bouton) max-w-md items-center gap-2 rounded-full border border-input bg-card px-4 focus-within:border-ring">
       <Search class="size-4 text-muted-foreground" aria-hidden="true" />
       <span class="sr-only">Chercher un cocktail</span>
       <input type="search" bind:value={recherche} placeholder="Chercher un cocktail" class="min-w-0 flex-1 bg-transparent outline-none" />
@@ -61,16 +63,15 @@
 </header>
 
 <div class="mb-8 flex flex-wrap gap-2" role="group" aria-label="Filtres">
-  <button type="button" aria-pressed={favoris} onclick={() => (favoris = !favoris)}
-          class="flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-sm aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground">
-    <Star class="size-3.5" aria-hidden="true" /> Favoris
-  </button>
-  <button type="button" aria-pressed={sansAlcool} onclick={() => (sansAlcool = !sansAlcool)}
-          class="flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-sm aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground">
-    <Leaf class="size-3.5" aria-hidden="true" /> Sans alcool
-  </button>
+  <!-- Filtres à bascule : bouton commun au pourtour prune ; « enfoncé » = fond doux, jamais un fond plein (un seul bouton plein par bloc) -->
+  <Button variant="outline" class="rounded-full aria-pressed:bg-secondary aria-pressed:text-foreground aria-pressed:ring-1 aria-pressed:ring-primary" aria-pressed={favoris} onclick={() => (favoris = !favoris)}>
+    <Star class="size-4" aria-hidden="true" /> Favoris
+  </Button>
+  <Button variant="outline" class="rounded-full aria-pressed:bg-secondary aria-pressed:text-foreground aria-pressed:ring-1 aria-pressed:ring-primary" aria-pressed={sansAlcool} onclick={() => (sansAlcool = !sansAlcool)}>
+    <Leaf class="size-4" aria-hidden="true" /> Sans alcool
+  </Button>
   {#if etat.bases.length}
-    <label class="flex h-9 items-center rounded-full border px-3 text-sm has-[option:checked:not([value=''])]:border-primary">
+    <label class="flex h-(--hauteur-bouton) items-center rounded-full border border-input bg-card px-3 text-secondaire has-[option:checked:not([value=''])]:border-primary">
       <span class="sr-only">Spiritueux de base</span>
       <select bind:value={base} class="bg-transparent outline-none">
         <option value="">Tous les spiritueux</option>
@@ -78,9 +79,9 @@
       </select>
     </label>
   {/if}
-  <a href="#/cocktails/lieux" class="flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-sm hover:border-foreground/40">
-    <MapPin class="size-3.5" aria-hidden="true" /> Par lieu
-  </a>
+  <Button variant="outline" class="rounded-full" href="#/cocktails/lieux">
+    <MapPin class="size-4" aria-hidden="true" /> Par lieu
+  </Button>
 </div>
 
 {#if etat.debloque.length}
@@ -91,12 +92,11 @@
         <li class="flex items-center justify-between gap-3 rounded-xl bg-secondary/60 px-4 py-3">
           <span class="min-w-0">
             <span class="block truncate font-medium">{d.nom}</span>
-            <span class="text-sm text-primary">+{d.recettes} {d.recettes > 1 ? 'cocktails' : 'cocktail'}</span>
+            <span class="text-secondaire text-app-texte">+{d.recettes} {d.recettes > 1 ? 'cocktails' : 'cocktail'}</span>
           </span>
-          <button type="button" onclick={() => jeLai(d.ingredient)} disabled={ajout === d.ingredient}
-                  class="flex h-9 shrink-0 items-center gap-1 rounded-full border px-3 text-sm hover:border-primary hover:text-primary">
-            <Check class="size-3.5" aria-hidden="true" /> Je l'ai
-          </button>
+          <Button variant="outline" size="sm" class="shrink-0 rounded-full" onclick={() => jeLai(d.ingredient)} disabled={ajout === d.ingredient}>
+            <Check class="size-4" aria-hidden="true" /> Je l'ai
+          </Button>
         </li>
       {/each}
     </ul>
@@ -105,13 +105,15 @@
 {/if}
 
 <section aria-labelledby="titre-faisables" class="mb-12">
-  <h2 id="titre-faisables" class="mb-4 text-lg font-medium">Faisables maintenant <span class="font-normal text-muted-foreground">{faisables.length}</span></h2>
+  <h2 id="titre-faisables" class="mb-4 text-intertitre font-medium">Faisables maintenant <span class="font-normal text-muted-foreground">{faisables.length}</span></h2>
   {#if faisables.length}
     <ul aria-label="Faisables maintenant" class="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
       {#each faisables as r (r.id)}
         <li><CarteCocktail recette={r} lieux={nomsLieux(r.evoque)} /></li>
       {/each}
     </ul>
+  {:else if !etat.charge}
+    <Attente forme="liste" nombre={3} libelle="Lecture du bar…" />
   {:else if etat.recettes.length}
     <p class="max-w-prose text-muted-foreground">
       Rien pour l'instant avec ces filtres. Coche ce que tu as dans <a class="text-foreground underline underline-offset-4" href="#/mon-bar">Mon bar</a>, ou regarde ce qu'il manque de peu juste en dessous.

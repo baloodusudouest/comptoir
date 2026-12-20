@@ -7,6 +7,8 @@
   import List from '@lucide/svelte/icons/list'
   import { etat, nomsLieux, vues } from '$lib/donnees.svelte.js'
   import CarteCocktail from '$lib/components/CarteCocktail.svelte'
+  import { Button } from '$lib/components/ui/button/index.js'
+  import Vide from '$lib/components/Vide.svelte'
   import Repliable from '$lib/components/Repliable.svelte'
   import CarteMonde from '$lib/components/CarteMonde.svelte'
 
@@ -49,7 +51,7 @@
 
 <header class="mb-6 flex flex-wrap items-end justify-between gap-4">
   <h1 class="titre">Cocktails</h1>
-  <nav aria-label="Vue" class="flex rounded-full border p-1 text-sm">
+  <nav aria-label="Vue" class="flex rounded-full border p-1 text-secondaire">
     <a href="#/cocktails" aria-current={sous !== 'lieux' && sous !== 'conseils' ? 'page' : undefined} class="rounded-full px-4 py-1.5 text-muted-foreground aria-[current=page]:bg-secondary aria-[current=page]:text-foreground">Tous</a>
     <a href="#/cocktails/lieux" aria-current={sous === 'lieux' ? 'page' : undefined} class="rounded-full px-4 py-1.5 text-muted-foreground aria-[current=page]:bg-secondary aria-[current=page]:text-foreground">Par lieu</a>
     <a href="#/cocktails/conseils" aria-current={sous === 'conseils' ? 'page' : undefined} class="rounded-full px-4 py-1.5 text-muted-foreground aria-[current=page]:bg-secondary aria-[current=page]:text-foreground">Conseils</a>
@@ -60,31 +62,30 @@
   <Conseils id={detail} />
 {:else if sous !== 'lieux'}
   <div class="mb-6 flex flex-wrap gap-2" role="group" aria-label="Filtres">
-    <label class="flex h-9 items-center rounded-full border px-3 text-sm"><span class="sr-only">Livre</span>
+    <label class="flex h-(--hauteur-bouton) items-center rounded-full border border-input bg-card px-3 text-secondaire"><span class="sr-only">Livre</span>
       <select bind:value={livre} class="max-w-56 bg-transparent outline-none">
         <option value="">Tous les livres</option>
         {#each livres as [id, titre]}<option value={String(id)}>{titre}</option>{/each}
       </select>
     </label>
-    <label class="flex h-9 items-center rounded-full border px-3 text-sm"><span class="sr-only">Spiritueux</span>
+    <label class="flex h-(--hauteur-bouton) items-center rounded-full border border-input bg-card px-3 text-secondaire"><span class="sr-only">Spiritueux</span>
       <select bind:value={base} class="bg-transparent outline-none">
         <option value="">Tous les spiritueux</option>
         {#each etat.bases as b}<option value={b.id}>{b.nom}</option>{/each}
       </select>
     </label>
-    <label class="flex h-9 items-center rounded-full border px-3 text-sm"><span class="sr-only">Ce que le bar permet</span>
+    <label class="flex h-(--hauteur-bouton) items-center rounded-full border border-input bg-card px-3 text-secondaire"><span class="sr-only">Ce que le bar permet</span>
       <select bind:value={quoi} class="bg-transparent outline-none">
         <option value="tout">Toutes</option>
         <option value="faisables">Faisables</option>
         <option value="presque">Il manque 1 ou 2</option>
       </select>
     </label>
-    <button type="button" aria-pressed={favoris} onclick={() => (favoris = !favoris)}
-            class="flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-sm aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground">
-      <Star class="size-3.5" aria-hidden="true" /> Favoris
-    </button>
+    <Button variant="outline" class="rounded-full aria-pressed:bg-secondary aria-pressed:text-foreground aria-pressed:ring-1 aria-pressed:ring-primary" aria-pressed={favoris} onclick={() => (favoris = !favoris)}>
+      <Star class="size-4" aria-hidden="true" /> Favoris
+    </Button>
   </div>
-  <p class="mb-4 text-sm text-muted-foreground">{liste.length} {liste.length > 1 ? 'recettes' : 'recette'}{livre ? ', dans l\'ordre des pages du livre' : ''}</p>
+  <p class="mb-4 text-secondaire text-muted-foreground">{liste.length} {liste.length > 1 ? 'recettes' : 'recette'}{livre ? ', dans l\'ordre des pages du livre' : ''}</p>
   <ul aria-label="Recettes" class="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
     {#each liste as r (r.id)}
       <li><CarteCocktail recette={r} manque={etat.presque.get(r.id)} lieux={nomsLieux([...r.cree_a, ...r.evoque])} /></li>
@@ -92,22 +93,22 @@
   </ul>
 {:else}
   <div class="mb-5 flex flex-wrap items-center gap-2">
-    <div class="flex rounded-full border p-1 text-sm" role="radiogroup" aria-label="Sorte de lieu">
+    <div class="flex flex-wrap gap-2" role="radiogroup" aria-label="Sorte de lieu">
       {#each [['les-deux', 'Les deux'], ['cree_a', 'Créé à'], ['evoque', 'Évoque']] as [v, nom]}
-        <button type="button" role="radio" aria-checked={sorte === v} onclick={() => (sorte = v)}
-                class="rounded-full px-3.5 py-1.5 text-muted-foreground aria-checked:bg-secondary aria-checked:text-foreground">{nom}</button>
+        <Button variant="outline" role="radio" aria-checked={sorte === v} onclick={() => (sorte = v)}
+                class="rounded-full aria-checked:bg-secondary aria-checked:text-foreground aria-checked:ring-1 aria-checked:ring-primary">{nom}</Button>
       {/each}
     </div>
-    <button type="button" onclick={() => (carte = !carte)} class="flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-sm">
-      {#if carte}<List class="size-3.5" aria-hidden="true" /> Liste{:else}<MapIcon class="size-3.5" aria-hidden="true" /> Carte{/if}
-    </button>
+    <Button variant="outline" class="rounded-full" onclick={() => (carte = !carte)}>
+      {#if carte}<List class="size-4" aria-hidden="true" /> Liste{:else}<MapIcon class="size-4" aria-hidden="true" /> Carte{/if}
+    </Button>
   </div>
-  <p class="mb-5 max-w-prose text-sm text-muted-foreground">
+  <p class="mb-5 max-w-prose text-secondaire text-muted-foreground">
     « Créé à » : là où le cocktail a été inventé, d'après le livre ou Wikidata. « Évoque » : le lieu que suggère son nom (Mexican Mule, le Mexique).
   </p>
 
   {#if !arbre.length}
-    <p class="text-muted-foreground">Aucun lieu pour l'instant. Les lieux évoqués par les noms et les origines écrites dans les livres apparaissent ici après l'import.</p>
+    <Vide titre="Aucun lieu pour l'instant." texte="Les lieux évoqués par les noms et les origines écrites dans les livres apparaissent ici après l'import." ton="calme" />
   {:else}
     <div class="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
       <div class="min-w-0">
@@ -116,12 +117,12 @@
         {:else}
           <ul aria-label="Lieux" class="divide-y rounded-2xl border bg-card">
             {#snippet ligne(l, retrait)}
-              <button type="button" onclick={() => choisir(l.id)} aria-pressed={choisi === l.id}
-                      class="flex w-full items-center justify-between gap-3 py-2.5 pr-4 text-left hover:bg-secondary/50 aria-pressed:text-primary"
+              <Button variant="ghost" onclick={() => choisir(l.id)} aria-pressed={choisi === l.id}
+                      class="w-full justify-between gap-3 rounded-none border-0 pr-4 text-left font-normal aria-pressed:bg-secondary aria-pressed:text-app-texte"
                       style={`padding-left: ${1 + retrait * 1.25}rem`}>
-                <span class={retrait ? 'text-sm' : 'font-medium'}>{l.nom}</span>
-                <span class="text-sm tabular-nums text-muted-foreground">{ids(l).length}</span>
-              </button>
+                <span class={retrait ? 'text-secondaire' : 'font-medium'}>{l.nom}</span>
+                <span class="text-secondaire tabular-nums text-muted-foreground">{ids(l).length}</span>
+              </Button>
             {/snippet}
             {#each arbre as p (p.id)}
               <li>

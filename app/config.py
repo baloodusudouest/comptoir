@@ -19,6 +19,10 @@ APPLI = "comptoir"
 # Réglages fait foi.
 REGLAGES = {"recherche_web": True}       # origine des cocktails dans Wikidata (lecture seule)
 REPRISES = {"recherche_web": "COMPTOIR_RECHERCHE_WEB"}
+# Réglages secrets (charte § 3.9) : aucun. La clé de Mistral vit dans la stack (COMPTOIR_MISTRAL_CLE), jamais dans reglages.json ni dans
+# une réponse de l'API. La liste est explicite, même vide : un futur réglage secret y entrerait, et le test
+# test_secrets_jamais_dans_l_api le vérifie.
+REGLAGES_SECRETS: tuple[str, ...] = ()
 # Clés qui ne sortent jamais dans une sauvegarde (aucune n'est un réglage aujourd'hui : garde-fou explicite)
 EXCLUS_SAUVEGARDE = ("password", "mistral_cle", "mistral_url", "data")
 
@@ -35,6 +39,7 @@ class Config:
     wikidata_url: str = "https://www.wikidata.org/w/api.php"
     corbeille_jours: int = 30             # un livre supprimé reste restaurable ce nombre de jours
     travail_auto: bool = True             # tâches de fond (coupées dans les tests, qui les lancent à la main)
+    changelog: Path | None = None         # 0.11.0 : CHANGELOG.md lu par /api/changelog ; None = celui de l'image (main.CHANGELOG)
 
 
 def charger() -> Config:

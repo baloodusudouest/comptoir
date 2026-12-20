@@ -7,6 +7,8 @@
   import { recharger } from '$lib/donnees.svelte.js'
   import { Button } from '$lib/components/ui/button/index.js'
   import AllerALaTuile from '$lib/services/AllerALaTuile.svelte'
+  import Attente from '$lib/components/Attente.svelte'
+  import Vide from '$lib/components/Vide.svelte'
 
   let { sous = '' } = $props()
   let donnees = $state(null)
@@ -20,6 +22,7 @@
     origine: 'Wikidata propose plusieurs origines, ou une origine que Comptoir ne situe pas.',
     evoque: 'Ces noms ressemblent à un lieu, mais peuvent vouloir dire autre chose.',
   }
+  const INPUT = 'h-(--hauteur-bouton) rounded-lg border border-input bg-card px-3 text-courant outline-none focus:border-ring'
 
   async function charger() {
     try {
@@ -48,56 +51,68 @@
   <AllerALaTuile pret={donnees != null} />
   <h1 class="titre mb-6">À traiter</h1>
   {#if erreur}<p class="text-destructive" role="alert">{erreur}</p>{/if}
-  {#if donnees}
+  {#if !donnees && !erreur}
+    <Attente forme="tuiles" nombre={3} libelle="Lecture des questions…" />
+  {:else if donnees}
     {@const pleines = donnees.tuiles.filter((t) => t.nombre)}
     {#if !pleines.length}
-      <p class="text-muted-foreground">Rien à traiter. Les questions arrivent ici quand un livre importé laisse un doute.</p>
+      <Vide ton="calme" titre="Rien à traiter." />
     {:else}
       <ul aria-label="Questions" class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {#each pleines as t (t.type)}
-          <li id={t.type}>
-            <a href={`#/a-traiter/${t.type}`} class="flex h-full flex-col justify-between gap-6 rounded-2xl border bg-card p-5 hover:border-primary/60">
-              <span class="chiffre text-5xl text-primary">{t.nombre}</span>
-              <span class="font-medium">{t.nom}</span>
-            </a>
-          </li>
+          {#if t.type === 'donnees'}
+            <!-- Le dossier de données refuse l'écriture : rien à décider ici, la tuile dit quoi vérifier -->
+            <li id={t.type} class="flex h-full flex-col justify-between gap-3 rounded-2xl border border-destructive/60 bg-card p-5">
+              <span class="font-medium">Le dossier de données refuse l'écriture</span>
+              <span class="text-secondaire text-muted-foreground">Comptoir lit encore ses livres, mais ne peut plus rien enregistrer. Vérifie les droits du dossier de données de l'appli ; la tuile disparaît dès qu'il accepte de nouveau l'écriture (contrôle toutes les heures).</span>
+            </li>
+          {:else}
+            <li id={t.type}>
+              <a href={`#/a-traiter/${t.type}`} class="flex h-full flex-col justify-between gap-6 rounded-2xl border bg-card p-5 hover:border-primary/60">
+                <span class="chiffre text-affiche text-app-texte">{t.nombre}</span>
+                <span class="font-medium">{t.nom}</span>
+              </a>
+            </li>
+          {/if}
         {/each}
       </ul>
     {/if}
   {/if}
 {:else}
-  <a href="#/a-traiter" class="mb-5 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft class="size-4" aria-hidden="true" /> À traiter</a>
+  <a href="#/a-traiter" class="mb-5 inline-flex items-center gap-1.5 text-secondaire text-muted-foreground hover:text-foreground"><ArrowLeft class="size-4" aria-hidden="true" /> À traiter</a>
   <h1 class="titre">{donnees?.tuiles.find((t) => t.type === sous)?.nom ?? 'À traiter'}</h1>
   <p class="mt-2 mb-6 max-w-prose text-muted-foreground">{explications[sous]}</p>
-  {#if erreur}<p class="mb-4 text-sm text-destructive" role="alert">{erreur}</p>{/if}
-  {#if donnees && !elements.length}
-    <p class="text-muted-foreground">Tout est réglé ici.</p>
+  {#if erreur}<p class="mb-4 text-secondaire text-destructive" role="alert">{erreur}</p>{/if}
+  {#if !donnees && !erreur}
+    <Attente forme="liste" nombre={3} libelle="Lecture des questions…" />
+  {:else if donnees && !elements.length}
+    <Vide ton="calme" titre="Rien à traiter." />
   {/if}
   <ul aria-label="Liste à traiter" class="grid gap-4">
     {#each elements as q (q.id)}
-      <li class="rounded-2xl border bg-card p-5">
+      <li class="rounded-2xl border bg-card p-5" data-bloc>
         {#if q.type === 'recette'}
           <p class="carte-nom-petit">{q.recette_titre}</p>
-          <p class="mt-1 text-sm text-muted-foreground">{q.livre} : {q.donnees.raisons?.join(', ')}</p>
-          <pre class="mt-3 max-h-40 overflow-auto rounded-lg bg-secondary/50 p-3 font-sans text-sm whitespace-pre-wrap">{q.texte_original}</pre>
+          <p class="mt-1 text-secondaire text-muted-foreground">{q.livre} : {q.donnees.raisons?.join(', ')}</p>
+          <pre class="mt-3 max-h-40 overflow-auto rounded-lg bg-secondary/50 p-3 font-sans text-secondaire whitespace-pre-wrap">{q.texte_original}</pre>
           <div class="mt-4 flex flex-wrap gap-2">
             <Button href={`#/cocktail/${q.recette_id}`}>Ouvrir et corriger</Button>
             <Button variant="outline" onclick={() => repondre(q, { action: 'valider' })}>Valider tel quel</Button>
             <Button variant="ghost" onclick={() => ignorerRecette(q)}>Ce n'est pas une recette</Button>
           </div>
         {:else if q.type === 'ingredient'}
-          <p><span class="font-medium">« {q.donnees.nom} »</span>{' '}<span class="text-sm text-muted-foreground">dans {q.recettes} {q.recettes > 1 ? 'recettes' : 'recette'}, par exemple « {q.donnees.texte} » ({q.recette_titre})</span></p>
+          <p><span class="font-medium">« {q.donnees.nom} »</span>{' '}<span class="text-secondaire text-muted-foreground">dans {q.recettes} {q.recettes > 1 ? 'recettes' : 'recette'}, par exemple « {q.donnees.texte} » ({q.recette_titre})</span></p>
           <div class="mt-4 flex flex-wrap items-end gap-2">
             {#if q.donnees.proposition}
               <Button onclick={() => repondre(q, { ingredient: q.donnees.proposition })}>C'est : {q.donnees.proposition_nom}</Button>
             {/if}
-            <label class="flex flex-col gap-1 text-sm">Rattacher à
+            <label class="flex flex-col gap-1 text-secondaire">Rattacher à
               <input list="tous-ingredients" bind:value={choix[q.id]} placeholder="Chercher un ingrédient"
-                     class="h-10 w-64 rounded-lg border border-input bg-transparent px-3 outline-none focus:border-ring" />
+                     class="{INPUT} w-64 max-w-full" />
             </label>
             <Button variant="outline" disabled={!parNom(choix[q.id] ?? '')} onclick={() => repondre(q, { ingredient: parNom(choix[q.id]).id })}>Rattacher</Button>
-            <label class="flex flex-col gap-1 text-sm">ou créer dans
-              <select bind:value={choix[`p${q.id}`]} class="h-10 w-56 rounded-lg border border-input bg-card px-2">
+            <label class="flex flex-col gap-1 text-secondaire">ou créer dans
+              <select bind:value={choix[`p${q.id}`]} class="{INPUT} w-56 max-w-full">
                 <option value="">Choisir…</option>
                 {#each parents as p}<option value={p.id}>{p.chemin.join(' › ')}</option>{/each}
               </select>
@@ -106,14 +121,14 @@
             <Button variant="ghost" onclick={() => repondre(q, { action: 'ignorer' })}>Laisser inconnu</Button>
           </div>
         {:else if q.type === 'origine'}
-          <p><span class="carte-nom-petit">{q.recette_titre}</span>{' '}<span class="text-sm text-muted-foreground">({q.livre})</span></p>
-          <p class="mt-2 text-sm text-muted-foreground">Origines trouvées dans Wikidata :</p>
+          <p><span class="carte-nom-petit">{q.recette_titre}</span>{' '}<span class="text-secondaire text-muted-foreground">({q.livre})</span></p>
+          <p class="mt-2 text-secondaire text-muted-foreground">Origines trouvées dans Wikidata :</p>
           <div class="mt-3 flex flex-wrap gap-2">
             {#each q.donnees.candidats as c}
               {#if c.lieu}
                 <Button variant="outline" onclick={() => repondre(q, { lieu: c.lieu, preuve: `https://www.wikidata.org/wiki/${c.element}` })}>{c.chemin.join(' › ')}</Button>
               {:else}
-                <span class="rounded-lg border border-dashed px-3 py-2 text-sm text-muted-foreground">{c.libelle} (lieu inconnu de Comptoir)</span>
+                <span class="rounded-lg border border-dashed px-3 py-2 text-secondaire text-muted-foreground">{c.libelle} (lieu inconnu de Comptoir)</span>
               {/if}
             {/each}
             <Button variant="ghost" onclick={() => repondre(q, {})}>Aucune</Button>

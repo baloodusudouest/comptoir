@@ -23,6 +23,8 @@ jobs:
       # Interface compilée et navigateur : tests d'écran
       - run: cd frontend && npm ci && npx vite build
       - run: pip install -r requirements-dev.txt && python -m playwright install --with-deps chromium
+      - run: python tools/controle_boutons.py
+      - run: python -m pyflakes app
       - run: python -m pytest -q
 
   interface:

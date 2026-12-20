@@ -7,7 +7,7 @@ export const etat = $state({
   presque: new Map(), // id → manquants
   debloque: [],
   bases: [],
-  aTraiter: 0,
+  maj: 0, // monte après chaque relecture : l'écran qui montre l'À traiter ou le bar se relit
   lieux: new Map(), // id → lieu (nom, chemin, type, iso, lat, lon, cree_a, evoque)
   charge: false,
 })
@@ -20,15 +20,15 @@ export const vues = $state({
 })
 
 export async function recharger() {
-  const [d, t, l] = await Promise.all([api.get('/api/recettes'), api.get('/api/a-traiter'), api.get('/api/lieux')])
+  const [d, l] = await Promise.all([api.get('/api/recettes'), api.get('/api/lieux')])
   etat.recettes = d.recettes
   etat.faisables = new Set(d.faisables)
   etat.presque = new Map(d.presque.map((p) => [p.recette, p.manque]))
   etat.debloque = d.debloque
   etat.bases = d.bases
-  etat.aTraiter = t.tuiles.reduce((s, x) => s + x.nombre, 0)
   etat.lieux = new Map(l.map((x) => [x.id, x]))
   etat.charge = true
+  etat.maj++
 }
 
 // « Mon livre, p. 42-43 » ; le livre seul si la page n'est pas connue

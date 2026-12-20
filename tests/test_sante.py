@@ -28,9 +28,9 @@ def test_health_porte_la_sante_sans_message_sans_jeton(tmp_path, faux):
         main.ETAT["travail"].demarrer()            # tâche de fond (coupée dans les tests) : déclare ses tâches
         main.ETAT["travail"].arreter()
         r = c.get("/health").json()
-        assert r["version_socle"] == "0.12.0"
+        assert r["version_socle"] == maison.VERSION_SOCLE == "0.17.3"
         taches = par_nom(r)
-        assert set(taches) == {"origine-wikidata", "purge-corbeille", "import-livre", "copie-des-bases"}
+        assert set(taches) == {"origine-wikidata", "purge-corbeille", "import-livre", "copie-des-bases", "ecriture-du-dossier", "purge-du-journal", "reprise-du-journal"}
         assert taches["origine-wikidata"]["periode_s"] == 60 and taches["purge-corbeille"]["periode_s"] == 3600
         assert taches["import-livre"]["type"] == "demande" and taches["import-livre"]["etat"] == "jamais"
         assert taches["copie-des-bases"]["type"] == "reguliere" and taches["copie-des-bases"]["periode_s"] == 86400

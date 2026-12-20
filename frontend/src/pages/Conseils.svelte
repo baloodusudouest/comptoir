@@ -5,6 +5,9 @@
   import { onMount } from 'svelte'
   import ArrowLeft from '@lucide/svelte/icons/arrow-left'
   import Search from '@lucide/svelte/icons/search'
+  import { Button } from '$lib/components/ui/button/index.js'
+  import Attente from '$lib/components/Attente.svelte'
+  import Vide from '$lib/components/Vide.svelte'
   import Repliable from '$lib/components/Repliable.svelte'
   import { api } from '$lib/api.js'
 
@@ -52,16 +55,16 @@
   <p class="text-destructive" role="alert">{erreur}</p>
 {:else if id && conseil}
   <article class="max-w-[68ch]" aria-labelledby="titre-conseil">
-    <a href="#/cocktails/conseils" class="mb-5 inline-flex h-10 items-center gap-2 rounded-lg pr-3 text-sm text-muted-foreground hover:text-foreground">
+    <a href="#/cocktails/conseils" class="mb-5 inline-flex h-(--hauteur-bouton) items-center gap-2 rounded-lg pr-3 text-secondaire text-muted-foreground hover:text-foreground">
       <ArrowLeft class="size-4" aria-hidden="true" /> Tous les conseils
     </a>
-    <p class="text-sm font-medium text-primary">{conseil.theme}</p>
-    <h2 id="titre-conseil" class="mt-1 text-3xl font-semibold tracking-tight text-balance">{conseil.titre}</h2>
-    <p class="mt-2 text-sm text-muted-foreground">{conseil.livre}{conseil.pages ? `, ${conseil.pages}` : ''}</p>
-    <div class="mt-6 grid gap-4 text-lg leading-relaxed">
+    <p class="text-secondaire font-medium text-app-texte">{conseil.theme}</p>
+    <h2 id="titre-conseil" class="mt-1 text-titre font-semibold tracking-tight text-balance">{conseil.titre}</h2>
+    <p class="mt-2 text-secondaire text-muted-foreground">{conseil.livre}{conseil.pages ? `, ${conseil.pages}` : ''}</p>
+    <div class="mt-6 grid gap-4 text-intertitre leading-relaxed">
       {#each morceaux as m}
         {#if m.sorte === 'sous_titre'}
-          <h3 class="mt-3 text-xl font-semibold">{m.texte}</h3>
+          <h3 class="mt-3 text-intertitre font-semibold">{m.texte}</h3>
         {:else if m.sorte === 'ul'}
           <ul class="grid list-disc gap-1.5 pl-6 marker:text-primary">{#each m.items as t}<li>{t}</li>{/each}</ul>
         {:else if m.sorte === 'ol'}
@@ -72,32 +75,27 @@
       {/each}
     </div>
   </article>
+{:else if !donnees && !conseil}
+  <Attente forme="liste" nombre={5} libelle="Lecture des conseils…" />
 {:else if donnees}
   {#if !donnees.conseils.length}
-    <div class="max-w-xl rounded-2xl border border-dashed p-6">
-      <h2 class="text-lg font-semibold">Pas encore de conseils</h2>
-      <p class="mt-2 text-muted-foreground">
-        {#if donnees.livres}
-          Les pages du livre sur la préparation, la glace, les verres et le matériel arriveront ici à l'import du livre complet.
-          Un livre importé avant la version 0.2 de Comptoir est à supprimer puis à réimporter pour en tirer ses conseils.
-        {:else}
-          Dépose un livre dans Réglages : ses pages sur la préparation, la glace, les verres et le matériel arriveront ici.
-        {/if}
-      </p>
-    </div>
+    <Vide titre="Pas encore de conseils."
+          texte={donnees.livres
+            ? "Les pages du livre sur la préparation, la glace, les verres et le matériel arriveront ici à l'import du livre complet. Un livre importé avant la version 0.2 de Comptoir est à supprimer puis à réimporter pour en tirer ses conseils."
+            : "Dépose un livre dans Connexion : ses pages sur la préparation, la glace, les verres et le matériel arriveront ici."}
+          action={donnees.livres ? null : { libelle: 'Aller à Connexion', href: '#/connexion' }} />
   {:else}
     <div class="mb-6 flex flex-wrap items-center gap-2">
-      <label class="flex h-10 w-full items-center gap-2 rounded-full border px-3.5 sm:w-64">
+      <label class="flex h-(--hauteur-bouton) w-full items-center gap-2 rounded-full border border-input bg-card px-3.5 sm:w-64">
         <Search class="size-4 text-muted-foreground" aria-hidden="true" />
         <span class="sr-only">Chercher un conseil</span>
         <input type="search" bind:value={recherche} placeholder="Chercher (glace, shaker…)" class="h-full min-w-0 flex-1 bg-transparent outline-none" />
       </label>
       <div class="flex flex-wrap gap-1.5" role="group" aria-label="Thèmes">
         {#each ['', ...donnees.themes] as t}
-          <button type="button" aria-pressed={theme === t} onclick={() => (theme = t)}
-                  class="h-10 rounded-full border px-4 text-sm text-muted-foreground hover:text-foreground aria-pressed:border-primary aria-pressed:text-foreground">
+          <Button variant="outline" class="rounded-full aria-pressed:bg-secondary aria-pressed:ring-1 aria-pressed:ring-primary" aria-pressed={theme === t} onclick={() => (theme = t)}>
             {t || 'Tous'}
-          </button>
+          </Button>
         {/each}
       </div>
     </div>
@@ -111,12 +109,12 @@
           <ul class="grid gap-x-8 px-2 md:grid-cols-2">
             {#each g.conseils as c (c.id)}
               <li class="border-t">
-                <a href={`#/cocktails/conseils/${c.id}`} class="block py-3.5 hover:text-primary">
+                <a href={`#/cocktails/conseils/${c.id}`} class="block py-3.5 hover:text-app-texte">
                   <span class="flex items-baseline justify-between gap-3">
                     <span class="font-medium">{c.titre}</span>
-                    {#if c.pages}<span class="shrink-0 text-sm text-muted-foreground tabular-nums">{c.pages}</span>{/if}
+                    {#if c.pages}<span class="shrink-0 text-secondaire text-muted-foreground tabular-nums">{c.pages}</span>{/if}
                   </span>
-                  <span class="mt-1 line-clamp-2 block text-sm text-muted-foreground">{c.apercu}</span>
+                  <span class="mt-1 line-clamp-2 block text-secondaire text-muted-foreground">{c.apercu}</span>
                 </a>
               </li>
             {/each}

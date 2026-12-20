@@ -2,7 +2,8 @@
 
 Coupées dans les tests (travail_auto=False), qui appellent tout_faire() à la main.
 0.7.0 (socle 0.9.0) : chaque tour est suivi dans maison.TACHES (« origine-wikidata », « purge-corbeille »), lu
-par /health et la veille de l'Anneau ; les erreurs restent notées au journal et la boucle continue comme avant.
+par /health et la veille de l'Anneau ; les erreurs restent notées dans les journaux du conteneur et la boucle continue comme avant.
+0.11.0 : l'effacement d'un livre s'écrit au Journal commun (origine « automatique » pour la purge de nuit, « ecran » à la main).
 """
 from __future__ import annotations
 
@@ -28,8 +29,9 @@ TACHE_PURGE, PERIODE_PURGE = "purge-corbeille", 3600
 
 
 class Travail:
-    def __init__(self, base: Base, lieux: Lieux, cfg, reglages, client: httpx.Client | None = None):
+    def __init__(self, base: Base, lieux: Lieux, cfg, reglages, client: httpx.Client | None = None, noter=None):
         self.base, self.lieux, self.cfg = base, lieux, cfg
+        self.noter = noter             # écrit au Journal commun : noter(quoi, phrase, origine, service=…) ; None dans les tests de base
         self.reglages = reglages       # maison.Reglages : « recherche_web » se change dans l'écran Réglages
         self.client = client           # faux Wikidata dans les tests
         self._stop = threading.Event()
@@ -113,7 +115,7 @@ class Travail:
         return True
 
     # ------------------------------------------------------------ corbeille
-    def effacer(self, l: dict, raison: str) -> None:
+    def effacer(self, l: dict, raison: str, origine: str = "automatique") -> None:
         """Efface pour de bon un livre de la corbeille : lignes en base (recettes, conseils, favoris, lieux en cascade),
         EPUB déposé et photos."""
         photos = self.base.lire("SELECT id FROM recette WHERE livre_id = ? AND photo = 1", l["id"])
@@ -121,7 +123,8 @@ class Travail:
         for p in photos:
             (self.cfg.data / "photos" / f"{p['id']}.webp").unlink(missing_ok=True)
         (self.cfg.data / "livres" / l["fichier"]).unlink(missing_ok=True)
-        self.base.noter("effacement", l["titre"], raison)
+        if self.noter:
+            self.noter("effacement", f"Livre « {l['titre']} » effacé pour de bon : {raison}.", origine, service="livres")
 
     def purger(self) -> int:
         limite = (datetime.now().astimezone() - timedelta(days=self.cfg.corbeille_jours)).isoformat(timespec="seconds")

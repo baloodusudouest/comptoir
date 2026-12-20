@@ -20,28 +20,38 @@ def connecter(c):
 
 # ---------------------------------------------------------------- reprise depuis la stack, puis écran Réglages
 
+def reglages(c):
+    return c.get("/api/reglages").json()["reglages"]
+
+
+def lignes(c, fragment):
+    """Les lignes du Journal commun dont la phrase contient `fragment`."""
+    return [j for j in c.get("/api/journal").json()["lignes"] if fragment in j["phrase"]]
+
+
 def test_reprise_au_premier_demarrage_puis_variable_ignoree(tmp_path, faux, monkeypatch):
     monkeypatch.setenv("COMPTOIR_RECHERCHE_WEB", "non")              # stack actuelle
     with fabriquer_client(tmp_path, faux) as c:
         connecter(c)
-        assert c.get("/api/reglages").json() == {"recherche_web": False}
+        assert reglages(c) == {"recherche_web": False}
         assert c.get("/api/session").json()["recherche_web"] is False
-        lignes = [j for j in c.get("/api/journal").json() if j["action"] == "reglage"]
-        assert len(lignes) == 1 and "COMPTOIR_RECHERCHE_WEB" in lignes[0]["detail"]
+        reprises = lignes(c, "repris de la stack")
+        assert len(reprises) == 1 and "COMPTOIR_RECHERCHE_WEB" not in reprises[0]["phrase"]     # le nom de la variable reste dans le détail
+        assert "COMPTOIR_RECHERCHE_WEB" in c.get("/api/journal").json()["lignes"][0]["detail"]
     assert json.loads((tmp_path / "data" / "reglages.json").read_text()) == {"recherche_web": False}
     monkeypatch.setenv("COMPTOIR_RECHERCHE_WEB", "oui")              # second démarrage : la variable n'est plus lue
     with fabriquer_client(tmp_path, faux) as c:
         connecter(c)
-        assert c.get("/api/reglages").json() == {"recherche_web": False}
-        assert len([j for j in c.get("/api/journal").json() if j["action"] == "reglage"]) == 1
+        assert reglages(c) == {"recherche_web": False}
+        assert len(lignes(c, "repris de la stack")) == 1
 
 
 def test_sans_variable_valeur_par_defaut(tmp_path, faux, monkeypatch):
     monkeypatch.delenv("COMPTOIR_RECHERCHE_WEB", raising=False)
     with fabriquer_client(tmp_path, faux) as c:
         connecter(c)
-        assert c.get("/api/reglages").json() == {"recherche_web": True}
-        assert not [j for j in c.get("/api/journal").json() if j["action"] == "reglage"]
+        assert reglages(c) == {"recherche_web": True}
+        assert not lignes(c, "Recherche d'origine")
 
 
 def test_changer_un_reglage(tmp_path, faux, monkeypatch):
@@ -50,14 +60,22 @@ def test_changer_un_reglage(tmp_path, faux, monkeypatch):
         assert c.get("/api/reglages").status_code == 401                      # session demandée
         assert c.put("/api/reglages", json={"recherche_web": False}).status_code == 401
         connecter(c)
-        assert c.put("/api/reglages", json={"recherche_web": False}).json() == {"recherche_web": False}
+        assert c.put("/api/reglages", json={"recherche_web": False}).json() == {"reglages": {"recherche_web": False}}
         assert main.ETAT["travail"].a_chercher() is None                      # la tâche de fond suit tout de suite
-        assert c.post("/api/sources/wikidata/verifier").json()["ok"] is False
-        assert any(j["action"] == "reglage" and "oui → non" in j["detail"] for j in c.get("/api/journal").json())
+        assert c.post("/api/maison/services/wikidata/verifier").json()["etat"] == "pas_relie"
+        ligne = lignes(c, "Réglage modifié")[0]
+        assert "Recherche d'origine dans Wikidata" in ligne["phrase"] and ligne["annulable"]
+        assert c.post(f"/api/journal/{ligne['id']}/annuler").status_code == 200       # « Annuler » remet l'ancienne valeur
+        assert reglages(c) == {"recherche_web": True}
+        assert c.put("/api/reglages", json={"recherche_web": False}).status_code == 200
+        ancienne = lignes(c, "Réglage modifié")[1]
+        r = c.post(f"/api/journal/{ancienne['id']}/annuler")                          # la valeur a changé depuis : refusé, avec une phrase
+        assert r.status_code == 409 and r.json()["detail"]
+        assert reglages(c) == {"recherche_web": False}
         for mauvais in ({"recherche_web": "peut-être"}, {"recherche_web": 1}, {"recherche_web": None}, {"inconnu": True}, {}):
             r = c.put("/api/reglages", json=mauvais)
             assert r.status_code == 400 and r.json()["detail"], mauvais
-        assert c.get("/api/reglages").json() == {"recherche_web": False}       # rien n'a bougé
+        assert reglages(c) == {"recherche_web": False}       # rien n'a bougé
 
 
 # ---------------------------------------------------------------- porte de l'Anneau : GET /externe/sauvegarde
@@ -131,12 +149,12 @@ def test_restaurer_dates_differences_application(tmp_path, faux, monkeypatch):
         assert r["version"] == "0.6.0"
         assert [(d["cle"], d["actuel"], d["sauve"]) for d in r["differences"]] == [("recherche_web", True, False)]
         assert c.get("/api/restaurer", params={"le": "14/11/2026"}).status_code == 400
-        assert c.post("/api/restaurer", json={"le": "2026-11-14"}).json() == {"reglages": {"recherche_web": False}, "changes": 1}
-        assert c.get("/api/reglages").json() == {"recherche_web": False}
+        r = c.post("/api/restaurer", json={"le": "2026-11-14"}).json()
+        assert r["appliques"] == ["recherche_web"] and r["ignores"] == [] and r["reglages"] == {"recherche_web": False}
+        assert reglages(c) == {"recherche_web": False}
         assert json.loads((tmp_path / "data" / "reglages.json").read_text()) == {"recherche_web": False}
-        j = [x for x in c.get("/api/journal").json() if x["action"] == "restauration_reglages"]
-        assert len(j) == 1 and "oui → non" in j[0]["detail"] and "2026-11-14" in j[0]["cible"]
-        assert c.post("/api/restaurer", json={"le": "2026-11-14"}).json()["changes"] == 0   # déjà à jour
+        assert len(lignes(c, "Réglages restaurés depuis la sauvegarde")) == 1
+        assert c.post("/api/restaurer", json={"le": "2026-11-14"}).json()["appliques"] == []   # déjà à jour
         r = c.post("/api/restaurer", json={"le": "2026-11-01"})                            # jour absent
         assert r.status_code == 404 and "aucune sauvegarde" in r.json()["detail"]
 
@@ -149,7 +167,7 @@ def test_restaurer_anneau_injoignable(tmp_path, faux, panne):
         for r in (c.get("/api/restaurer"), c.get("/api/restaurer", params={"le": "2026-11-14"}),
                   c.post("/api/restaurer", json={"le": "2026-11-14"})):
             assert r.status_code == 503 and "Anneau" in r.json()["detail"]
-        assert c.get("/api/reglages").json() == {"recherche_web": True}
+        assert reglages(c) == {"recherche_web": True}
 
 
 def test_restaurer_rien_chez_l_anneau(tmp_path, faux):
@@ -165,4 +183,4 @@ def test_restaurer_rien_chez_l_anneau(tmp_path, faux):
 def test_sante_inchangee(tmp_path, faux):
     with fabriquer_client(tmp_path, faux) as c:
         r = c.get("/health")
-        assert r.status_code == 200 and set(r.json()) <= {"ok", "version", "faisables", "a_traiter", "version_socle", "taches", "copie_base"}
+        assert r.status_code == 200 and set(r.json()) <= {"ok", "version", "faisables", "a_traiter", "version_socle", "taches", "copie_base", "fichiers_communs"}

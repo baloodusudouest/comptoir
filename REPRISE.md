@@ -2,6 +2,8 @@
 
 À lire en premier ; mis à jour dans le même commit que le code.
 
+> **0.11.0 (20/12/2026)** : charte commune 0.17 (socle 0.17.3) : rail, À traiter, Réglages par blocs, Connexion avec la fiche « Livres », Journal commun (`app/journal.py`, signé), prune `#974e89`. Écran principal : Au bar. Routes ajoutées : `GET /api/livres/{id}/perte`, `POST /api/livres/{id}/reimporter`. Tâche `reprise-du-journal`. 208 tests. Détail dans `CHANGELOG.md`. Jamais essayé sur la vraie installation (voir la liste du changelog).
+
 > **0.8.4 (12 décembre 2026)** : garde du socle 0.12.5, une adresse `/api`, `/ha`, `/externe` inconnue répond 404 (audit « 20 signes »). Jamais essayé sur la vraie installation.
 
 ## État (19/12/2026) — 0.10.0 : listes repliables (socle 0.15.0). `Repliable.svelte` copié du socle (ne pas le modifier ici) ; Au bar, Lieux, Conseils et Réglages y rangent leurs listes (replié au-delà de 5, aucune mémoire). Détail dans `CHANGELOG.md`. Jamais essayé sur la vraie installation : l'affichage sur PC et iPhone réels.

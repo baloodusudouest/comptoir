@@ -3,13 +3,13 @@ ANNEAU_CLE seulement (jamais MAISON_JETON), « Vérifier » d'un service pas rel
 du module commun et de l'interface commune."""
 from pathlib import Path
 
-from app import maison
+from app import main, maison
 from app.config import APPLI
 from tests.conftest import MDP, fabriquer_client
 
 RACINE = Path(__file__).resolve().parent.parent
 CLE = "cle-anneau-de-test-1234567890"
-IDS = ["wikidata", "mistral"]
+IDS = ["wikidata", "mistral", "livres"]
 
 
 def connecter(client):
@@ -17,7 +17,7 @@ def connecter(client):
 
 
 CHAMPS = {"id", "nom", "genre", "cible", "etat", "lit", "ecrit", "reglage", "detail", "verifie_le", "guide",
-          "derniere_ecriture", "gestes"}
+          "derniere_ecriture", "gestes", "contenu", "importe_le", "reglages"}
 
 
 def test_forme_du_contrat_3(client):
@@ -60,7 +60,7 @@ def test_verifier_inconnu_et_pas_relie(client):
 
 
 def test_copies_communes_non_retouchees():
-    assert maison.CONTRAT == 3 and maison.CONTRAT_A_TRAITER == 1 and maison.VERSION_SOCLE == "0.12.0"
+    assert maison.CONTRAT == 3 and maison.CONTRAT_A_TRAITER == 1 and maison.VERSION_SOCLE == "0.17.3"
     assert maison.empreinte_calculee() == maison.empreinte_ecrite()
     for nom in maison.FICHIERS_INTERFACE:
         ecrite, calculee = maison.empreinte_interface(RACINE / "frontend" / "src" / "lib" / "services" / nom)
@@ -89,14 +89,26 @@ def test_cle_refusee_par_mistral(client, faux):
     assert m["etat"] == "ne_repond_pas" and m["detail"] == "Mistral refuse la clé."
 
 
-def test_textes_repris_de_l_ancien_ecran(client):
-    """Mêmes phrases que l'ancienne route /api/sources (gardée en 0.8.0) ; le rôle passe dans la note de la fiche."""
-    anciens = {s["id"]: s for s in client.get("/api/sources").json()}
+def test_textes_des_fiches(client):
+    """Les phrases viennent de TEXTES_SOURCES ; le rôle passe dans la note de la fiche ; l'ancienne route /api/sources est retirée."""
+    assert client.get("/api/sources").status_code == 404
     for s in client.get("/api/maison/services").json()["services"]:
-        assert s["lit"] == anciens[s["id"]]["lit"] and s["ecrit"] == anciens[s["id"]]["ecrit"]
-        assert s["guide"] == {"reglages": [], "allumer": [], "pannes": [], "une_fois": [], "terminal": "",
-                              "note": anciens[s["id"]]["role"]}
-        assert s["gestes"] == [] and s["genre"] == "exterieur"
+        t = main.TEXTES_SOURCES[s["id"]]
+        assert s["lit"] == t["lit"] and s["ecrit"] == t["ecrit"]
+        assert s["gestes"] == []
+        assert s["genre"] == ("source" if s["id"] == "livres" else "exterieur")
+        if s["id"] != "livres":
+            assert s["guide"]["note"] == t["role"]
+
+
+def test_fiche_livres_fichier_importe(client):
+    """Les livres EPUB sont un fichier importé : contenu et date de l'import, jamais « Vérifier » (genre « source »)."""
+    from tools.fabrique import livre_scriptorium
+    f = {s["id"]: s for s in client.get("/api/maison/services").json()["services"]}["livres"]
+    assert f["genre"] == "source" and f["etat"] == "vide" and f["contenu"] in (None, "")
+    assert client.post("/api/livres/import", content=livre_scriptorium()).status_code == 200
+    f = {s["id"]: s for s in client.get("/api/maison/services").json()["services"]}["livres"]
+    assert f["etat"] == "importe" and f["contenu"].startswith("1 livre, ") and f["importe_le"]
 
 
 def test_pas_relie_recherche_coupee_et_sans_cle(tmp_path, faux):
@@ -104,7 +116,8 @@ def test_pas_relie_recherche_coupee_et_sans_cle(tmp_path, faux):
         connecter(c)
         fiches = {s["id"]: s for s in c.get("/api/maison/services").json()["services"]}
         assert fiches["wikidata"]["etat"] == "pas_relie"
-        assert fiches["wikidata"]["reglage"] == "Réglages › Recherche d'origine dans Wikidata"
+        assert fiches["wikidata"]["reglage"] == "Sur cette fiche : « Recherche d'origine dans Wikidata »"
+        assert fiches["wikidata"]["reglages"] == [{"cle": "recherche_web", "nom": "Recherche d'origine dans Wikidata"}]
         assert fiches["mistral"]["etat"] == "pas_relie" and fiches["mistral"]["reglage"] == "COMPTOIR_MISTRAL_CLE"
         c.post("/api/maison/services/wikidata/verifier")
         c.post("/api/maison/services/mistral/verifier")

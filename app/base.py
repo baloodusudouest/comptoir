@@ -74,6 +74,7 @@ CREATE TABLE IF NOT EXISTS ingredient_ajoute (   -- ingrédients créés dans l'
 CREATE TABLE IF NOT EXISTS equivalence (
     a TEXT NOT NULL,
     b TEXT NOT NULL,
+    ajoutee_le TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (a, b)
 );
 CREATE TABLE IF NOT EXISTS bar (
@@ -136,11 +137,18 @@ CREATE INDEX IF NOT EXISTS conseil_livre ON conseil(livre_id);
 MIGRATIONS = [
     ("recette", "infos", "ALTER TABLE recette ADD COLUMN infos TEXT NOT NULL DEFAULT '{}'"),
     ("recette", "note", "ALTER TABLE recette ADD COLUMN note INTEGER"),
+    # 0.11.0 : l'instant précis où l'équivalence a été posée : « Annuler » sait si c'est encore CETTE équivalence
+    ("equivalence", "ajoutee_le", "ALTER TABLE equivalence ADD COLUMN ajoutee_le TEXT NOT NULL DEFAULT ''"),
 ]
 
 
 def maintenant() -> str:
     return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def instant_precis() -> str:
+    """Pour reconnaître une ligne précise (microsecondes) : deux gestes dans la même seconde restent distincts."""
+    return datetime.now().astimezone().isoformat(timespec="microseconds")
 
 
 class Base:
@@ -154,6 +162,8 @@ class Base:
         existantes = {r[0] for r in self._cnx.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         if "recette" in existantes:            # base d'une version précédente : colonnes d'abord, puis le reste du schéma
             for table, colonne, sql in MIGRATIONS:
+                if table not in existantes:
+                    continue                   # table neuve : le schéma la crée avec sa colonne
                 if colonne not in {r[1] for r in self._cnx.execute(f"PRAGMA table_info({table})")}:
                     self._cnx.execute(sql)
         self._cnx.executescript(SCHEMA)
@@ -193,6 +203,5 @@ class Base:
         with self._verrou:
             self._cnx.close()
 
-    def noter(self, action: str, cible: str = "", detail: str = "", avant: str | None = None) -> int:
-        return self.ecrire("INSERT INTO journal (le, action, cible, detail, avant) VALUES (?, ?, ?, ?, ?)",
-                           maintenant(), action, cible, detail, avant)
+    # 0.11.0 : plus de `noter` ici. L'historique est le Journal commun (journal.db, app/journal.py). La table `journal` ci-dessus
+    # n'est plus écrite : elle n'est lue qu'une fois, au démarrage, pour reprendre ses lignes dans le Journal commun.

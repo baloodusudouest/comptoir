@@ -1,7 +1,9 @@
 # Comptoir — dossier de conception
 
 Version 0.4 du dossier, 14/11/2026. Écrit après un grill (questions de cadrage), puis revu après un passage au conseil (cinq avis indépendants, relecture croisée, synthèse).
-Couleur : orange amer `#e0884a`.
+Couleur : prune `#974e89` (0.11.0 ; l'ambre est retiré, l'orange est réservé aux alertes).
+
+**Écran principal : Au bar** (`ECRAN_PRINCIPAL` dans `frontend/src/lib/config.js`) : « un cocktail ce soir » est le geste répété ; l'appli s'ouvre dessus quand l'adresse est vide. Menu : À traiter (avec son nombre), Au bar, Cocktails, Mon bar, Connexion, Réglages.
 
 Version publique : les valeurs réelles (adresses, noms, chemins) passent par les variables de la stack, jamais par ce dépôt.
 
@@ -226,8 +228,8 @@ Le geste répété est « je veux un cocktail ce soir » : il ne passe pas derri
 ## 4. Design
 
 - Format commun des applis maison : toujours sombre, neutres chauds (`#151311`, `#1f1c19`, `#312c27`, `#f2ece2`, `#a89e91`), Inter, titres grands et fins, un seul bouton plein par bloc.
-- Couleur de l'appli : **orange amer `#e0884a`** (onglet actif, compteurs, ingrédient manquant, bouton Préparer).
-- **Signature** : un fin cercle de zeste d'orange autour du compteur de faisables ; noms de cocktails sur la fiche en capitales fines espacées, comme sur une carte de bar.
+- Couleur de l'appli : **prune `#974e89`** (entrée active, compteurs, ingrédient manquant, bouton Préparer).
+- **Signature** : un fin cercle autour du compteur de faisables ; noms de cocktails sur la fiche en capitales fines espacées, comme sur une carte de bar.
 - Vignettes photo carrées, coins doux ; sans photo, une vignette unie à la couleur de l'appli avec l'initiale.
 - Mode Préparer : contraste renforcé, texte de 28 px minimum pour les étapes, rien d'autre à l'écran.
 - Animation sobre : apparition des vignettes, coche des ingrédients.

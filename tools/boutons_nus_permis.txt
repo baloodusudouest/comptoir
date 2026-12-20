@@ -1,0 +1,2 @@
+# Exceptions au contrôle des boutons (tools/controle_boutons.py) : « chemin relatif à frontend/src  # raison »
+lib/components/CarteMonde.svelte  # carte du monde en SVG : les pays et les villes sont des formes dessinées (role="button" sur <path>/<circle>), pas des boutons de formulaire ; les boutons de zoom, eux, sont des Button

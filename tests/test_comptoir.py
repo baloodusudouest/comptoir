@@ -95,7 +95,12 @@ def test_effacer_maintenant_puis_reimporter_a_neuf(client):
     # Redéposé alors qu'il est toujours là : la réponse donne son numéro, pour « Réimporter à neuf » en un clic
     doublon = importer(client, livre_scriptorium())
     assert doublon.status_code == 409 and doublon.json()["deja"] == neuf.json()["id"]
-    assert any(j["action"] == "effacement" for j in client.get("/api/journal").json())
+    assert ligne_du_journal(client, "effacé pour de bon")
+
+
+def ligne_du_journal(client, fragment):
+    """La première ligne du Journal commun (la plus récente) dont la phrase contient `fragment`."""
+    return next(x for x in client.get("/api/journal").json()["lignes"] if fragment in x["phrase"])
 
 
 def test_listes_par_ordre_alphabetique(client):
@@ -322,7 +327,7 @@ def test_ingredient_inconnu_rattache_partout(client):
     fleur = client.get(f"/api/recettes/{par_titre(client)['Fleur des prés']['id']}").json()
     assert fleur["lignes"][1]["ingredient_nom"] == "Liqueur de pissenlit"
     # Annuler le rattachement depuis le journal : la question revient
-    j = next(x for x in client.get("/api/journal").json() if x["action"] == "rattachement")
+    j = ligne_du_journal(client, "rattaché à")
     client.post(f"/api/journal/{j['id']}/annuler")
     assert any("pissenlit" in e["donnees"].get("nom", "") for e in client.get("/api/a-traiter").json()["elements"])
 
@@ -340,7 +345,7 @@ def test_recette_douteuse_relue_par_mistral_puis_validee(client, faux):
     assert r["etat"] == "valide" and r["source"] == "mistral" and len(r["lignes"]) == 2
     assert not [e for e in client.get("/api/a-traiter").json()["elements"] if e["type"] == "recette"]
     # Annuler la correction : la recette revient telle qu'elle était
-    j = next(x for x in client.get("/api/journal").json() if x["action"] == "correction")
+    j = ligne_du_journal(client, "corrigée")
     client.post(f"/api/journal/{j['id']}/annuler")
     assert client.get(f"/api/recettes/{q['recette_id']}").json()["lignes"][0]["texte"] == "2 cl de quelque chose"
 
@@ -386,4 +391,4 @@ def test_recherche_web_coupee(tmp_path, faux):
         importer(c, livre_scriptorium())
         main.ETAT["travail"].tout_faire()
         assert faux["wikidata"].demandes == []
-        assert c.post("/api/sources/wikidata/verifier").json()["ok"] is False
+        assert c.post("/api/maison/services/wikidata/verifier").json()["etat"] == "pas_relie"

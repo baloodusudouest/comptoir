@@ -1,5 +1,25 @@
 # Journal des versions
 
+## 0.11.0 — 20 décembre 2026 (charte commune 0.17, socle 0.17.3)
+Interface
+- Menu commun : l'icône et le nom de l'appli en haut du rail, « À traiter » en premier (avec son nombre, le même que lit l'Anneau), puis Au bar, Cocktails, Mon bar, « Connexion » et « Réglages » en dernier ; la version en bas du rail ouvre les nouveautés (sur iPhone : en bas de Réglages). Comptoir s'ouvre sur Au bar.
+- Couleur prune `#974e89` (l'ambre est retiré, l'orange est réservé) ; icône, icônes 180 et 512 px refaites.
+- Relecture : annuler une équivalence ou un rattachement vérifie que c'est bien la même (`ajoutee_le`, ingrédient créé retiré, `facultatif` remis, pas de question en double) ; annuler une correction rouvre les questions fermées, recrée celles des ingrédients inconnus et recalcule les lieux avec l'ancien titre ; « Ce n'est pas une recette » ne ferme que les questions de la recette (une question d'ingrédient partagée reste ouverte, rattachée à une autre recette) et l'annulation les rouvre.
+- « Réimporter à neuf » : une seule route `POST /api/livres/{id}/reimporter` (lit d'abord le nouvel EPUB, puis efface et insère en une transaction ; relecture ratée = rien de perdu) ; « N corrections perdues » affichées avant l'appui maintenu (`GET /api/livres/{id}/perte`).
+- Reprise de l'ancien journal : une phrase par action, noms au lieu des identifiants, dates communes, origine « automatique » pour la purge et la reprise de la stack ; ligne par ligne (date illisible gardée dans le détail) ; tâche `reprise-du-journal` visible dans /health.
+- Export d'un livre : seul le nom du fichier compte, le chemin résolu doit rester sous `livres/`. Carte du monde : mouvement réduit respecté, touche Espace, plus de `role=img`. Tests : un seul bouton plein par bloc couvre les cartes d'À traiter et la fiche d'un cocktail ; 208 tests.
+- « À traiter » ne montre que des décisions ; sans question : « Rien à traiter. ».
+- Réglages par blocs : « Le bar » (équivalences d'ingrédients, retrait par appui maintenu), Restaurer les réglages, Journal commun, état (« Données : écriture possible »), version et déconnexion.
+- Connexion : trois fiches, Wikidata (avec son réglage « Recherche d'origine dans Wikidata » et son Enregistrer), Mistral et « Livres de cocktails » (un fichier importé : contenu, date, Importer, Exporter, Supprimer maintenu, corbeille).
+- Boutons et tailles de texte communs partout (aucun bouton écrit à la main, sauf la carte du monde, voir `tools/boutons_nus_permis.txt`) ; dates communes ; attente en forme d'écran.
+Serveur
+- Journal commun (`app/journal.py`, socle 0.17.3) : un seul historique « Journal » dans Réglages, phrases en français, « Annuler » seulement si la valeur n'a pas changé. L'ancien journal est repris ligne par ligne, sans perte ni doublon, en tâche de fond.
+- Chaque suppression laisse une ligne au Journal (livre mis à la corbeille, effacé pour de bon, équivalence retirée) ; nouvelle route d'export du livre déposé (`GET /api/livres/{id}/fichier`).
+- Dossier de données : essai d'écriture au démarrage puis chaque heure ; s'il refuse, tuile « Dossier de données » dans « À traiter » (lue par l'Anneau) et `GET /api/etat`.
+- `GET /api/changelog` (le CHANGELOG.md est copié dans l'image) ; contrôle de même origine sur toutes les écritures, y compris « Vérifier » des fiches.
+- Retirés : `/api/sources` et l'ancien `/api/journal` (remplacé par celui du socle). Aucun réglage secret : la clé Mistral reste dans la stack.
+- **Jamais essayé sur la vraie installation** : l'affichage sur PC et iPhone réels, la reprise de l'ancien journal sur la vraie base, l'écriture refusée sur le vrai dossier de données, l'Anneau qui lit la tuile « Dossier de données ».
+
 ## 0.10.0 — 19 décembre 2026 (listes repliables)
 - Composant commun `Repliable` (socle 0.15.0, `frontend/src/lib/components/Repliable.svelte`, copie du socle) : les listes de l'appli sont dans un bloc repliable, **ouvert au départ jusqu'à 5 éléments, replié au-delà**, sans mémoire de l'état (choix de Julien du 19/12/2026). Aucun autre comportement, texte ou donnée ne change. Aucun import adapté : `$lib`, `cn` et lucide existent ici.
 - Listes passées dans `Repliable` (écran › liste) :

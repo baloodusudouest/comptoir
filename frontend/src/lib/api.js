@@ -4,6 +4,8 @@ export class ErreurApi extends Error {
     super(message)
     this.statut = statut
     this.donnees = donnees
+    // socle 0.17.1 : `champ` vient du serveur quand l'erreur porte sur un champ ({"detail": …, "champ": "nom"})
+    this.champ = donnees?.champ ?? null
   }
 }
 

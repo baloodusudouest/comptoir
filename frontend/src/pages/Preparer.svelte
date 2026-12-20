@@ -7,6 +7,8 @@
   import Check from '@lucide/svelte/icons/check'
   import { api } from '$lib/api.js'
   import { dose } from '$lib/donnees.svelte.js'
+  import { Button } from '$lib/components/ui/button/index.js'
+  import Attente from '$lib/components/Attente.svelte'
   import Portions from '$lib/components/Portions.svelte'
 
   let { id } = $props()
@@ -67,21 +69,23 @@
 <svelte:window onkeydown={(e) => { if (e.key === 'ArrowRight') suivant(); if (e.key === 'ArrowLeft') precedent() }} />
 
 
-{#if r}
+{#if !r}
+  <div class="p-4"><Attente forme="liste" nombre={5} libelle="Préparation de la recette…" /></div>
+{:else}
   <div class="flex min-h-dvh flex-col px-[max(1rem,env(safe-area-inset-left))] pt-[calc(0.75rem+env(safe-area-inset-top))] pb-[calc(1rem+env(safe-area-inset-bottom))] md:px-8"
        ontouchstart={toucher} ontouchend={relacher} role="presentation">
     <header class="flex items-center justify-between gap-3">
-      <a href={`#/cocktail/${r.id}`} class="flex h-11 items-center gap-1.5 rounded-full border px-4 text-sm"><X class="size-4" aria-hidden="true" /> Quitter</a>
+      <Button variant="outline" class="rounded-full" href={`#/cocktail/${r.id}`}><X class="size-4" aria-hidden="true" /> Quitter</Button>
       <Portions lignes={r.lignes} bind:facteur {reglage} grand />
     </header>
 
-    <h1 class="carte-nom mt-5 text-2xl md:text-3xl">{r.titre}</h1>
+    <h1 class="carte-nom mt-5 text-grand md:text-titre">{r.titre}</h1>
     {#if (r.infos ?? []).some((i) => i.nom === 'Verre' || i.nom === 'Déco')}
       <p class="mt-1 flex flex-wrap gap-x-5 text-muted-foreground">
         {#each r.infos.filter((i) => i.nom === 'Verre' || i.nom === 'Déco') as i}<span>{i.nom} : <span class="text-foreground">{i.texte}</span></span>{/each}
       </p>
     {/if}
-    {#if eveille}<p class="mt-1 text-xs text-muted-foreground" role="status">{eveille}</p>{/if}
+    {#if eveille}<p class="mt-1 text-petit text-muted-foreground" role="status">{eveille}</p>{/if}
 
     <div class="mt-6 grid flex-1 gap-8 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] md:gap-12">
       <section aria-labelledby="titre-a-verser">
@@ -89,16 +93,17 @@
         <ul class="grid gap-2">
           {#each r.lignes as l, i}
             <li>
-              <button type="button" role="checkbox" aria-checked={coches.has(i)} onclick={() => cocher(i)}
-                      class="flex min-h-14 w-full items-center gap-4 rounded-2xl border px-4 py-3 text-left text-lg transition-colors aria-checked:border-transparent aria-checked:bg-secondary aria-checked:text-muted-foreground">
+              <!-- Mains mouillées : lignes hautes (min. 56 px), le même bouton commun que partout -->
+              <Button variant="outline" role="checkbox" aria-checked={coches.has(i)} onclick={() => cocher(i)}
+                      class="h-auto min-h-14 w-full justify-start gap-4 rounded-2xl px-4 py-3 text-left text-intertitre font-normal whitespace-normal transition-colors aria-checked:border-transparent aria-checked:bg-secondary aria-checked:text-muted-foreground">
                 <span class="grid size-7 shrink-0 place-items-center rounded-full border-2 border-primary" aria-hidden="true">
-                  {#if coches.has(i)}<Check class="size-4 text-primary" />{/if}
+                  {#if coches.has(i)}<Check class="size-4 text-app-texte" />{/if}
                 </span>
                 <span class="min-w-0">
                   <span class="tabular-nums font-medium">{dose(l, facteur)}</span>
                   <span class={coches.has(i) ? 'line-through' : ''}>{l.nom || l.texte}</span>
                 </span>
-              </button>
+              </Button>
             </li>
           {/each}
         </ul>
@@ -108,12 +113,11 @@
         <h2 id="titre-etape" class="text-muted-foreground">Étape {etape + 1} sur {etapes.length}</h2>
         <p class="etape-grande mt-3 max-w-[30ch]">{etapes[etape]}</p>
         <div class="mt-auto grid grid-cols-2 gap-3 pt-8">
-          <button type="button" onclick={precedent} disabled={etape === 0}
-                  class="h-16 rounded-2xl border text-lg disabled:opacity-35">Précédente</button>
+          <Button variant="outline" onclick={precedent} disabled={etape === 0} class="h-16 rounded-2xl text-intertitre">Précédente</Button>
           {#if etape < etapes.length - 1}
-            <button type="button" onclick={suivant} class="h-16 rounded-2xl bg-primary text-lg font-medium text-primary-foreground">Suivante</button>
+            <Button onclick={suivant} class="h-16 rounded-2xl text-intertitre">Suivante</Button>
           {:else}
-            <a href={`#/cocktail/${r.id}`} class="grid h-16 place-items-center rounded-2xl bg-primary text-lg font-medium text-primary-foreground">Santé !</a>
+            <Button href={`#/cocktail/${r.id}`} class="h-16 rounded-2xl text-intertitre">Santé !</Button>
           {/if}
         </div>
       </section>

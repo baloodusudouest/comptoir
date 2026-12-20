@@ -4,8 +4,8 @@
   <path d="M17 18h30L32 35z" fill="none" stroke="#f2ece2" stroke-width="2.6" stroke-linejoin="round"/>
   <path d="M21.5 22.5h21" stroke="#f2ece2" stroke-width="2" stroke-linecap="round" opacity=".55"/>
   <path d="M32 35v12M24.5 48h15" stroke="#f2ece2" stroke-width="2.6" stroke-linecap="round"/>
-  <!-- rondelle d'orange amer posée sur le bord -->
-  <circle cx="44" cy="17" r="7.2" fill="#e0884a"/>
+  <!-- rondelle posée sur le bord -->
+  <circle cx="44" cy="17" r="7.2" fill="#974e89"/>
   <circle cx="44" cy="17" r="4.6" fill="none" stroke="#151311" stroke-width="1" opacity=".55"/>
   <path d="M44 12.4v9.2M39.4 17h9.2M40.8 13.8l6.4 6.4M47.2 13.8l-6.4 6.4" stroke="#151311" stroke-width=".8" opacity=".45"/>
 </svg>

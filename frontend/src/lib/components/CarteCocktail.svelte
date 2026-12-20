@@ -1,6 +1,6 @@
 <script>
   // Un cocktail dans une liste : vignette, nom façon carte de bar, livre et page du livre papier,
-  // et, s'il manque quelque chose, ce qui manque (en orange).
+  // et, s'il manque quelque chose, ce qui manque .
   // Pastilles sur la vignette, lisibles sur les photos à fond blanc : coche verte = faisable avec le bar ; étoile = favori.
   import Star from '@lucide/svelte/icons/star'
   import Check from '@lucide/svelte/icons/check'
@@ -29,11 +29,11 @@
   </div>
   <div class="min-w-0 px-0.5">
     <p class="carte-nom-petit text-foreground">{recette.titre}</p>
-    <p class="mt-0.5 truncate text-xs text-muted-foreground">{source(recette)}</p>
+    <p class="mt-0.5 truncate text-petit text-muted-foreground">{source(recette)}</p>
     {#if manque?.length}
-      <p class="mt-1 text-xs text-primary">Il manque {manque.map((m) => m.nom).join(' et ')}</p>
+      <p class="mt-1 text-petit text-app-texte">Il manque {manque.map((m) => m.nom).join(' et ')}</p>
     {:else if lieux}
-      <p class="mt-1 truncate text-xs text-muted-foreground">{lieux}</p>
+      <p class="mt-1 truncate text-petit text-muted-foreground">{lieux}</p>
     {/if}
   </div>
 </a>

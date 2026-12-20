@@ -6,7 +6,9 @@ Le serveur est partagé entre les deux tailles : un test qui change un état le 
 """
 from __future__ import annotations
 
+import json
 import os
+import re
 import shutil
 import socket
 import threading
@@ -49,14 +51,19 @@ def navigateur():
         b.close()
 
 
-def ouvrir(navigateur, adresse, taille):
+def ouvrir(navigateur, adresse, taille, page_hash=None, routes=None):
+    """Ouvre l'appli connectée. `routes` : {motif d'adresse: (statut, corps JSON)} pour simuler une réponse du serveur."""
     page = navigateur.new_page(viewport=TAILLES[taille])
     erreurs = []
     page.on("pageerror", lambda e: erreurs.append(str(e)))
+    for motif, (statut, corps) in (routes or {}).items():
+        page.route(re.compile(motif), lambda r, _req=None, st=statut, c=corps: r.fulfill(status=st, content_type="application/json", body=json.dumps(c)))
     page.goto(adresse + "/")
     page.fill("#mot-de-passe", "demo-demo-demo")
     page.click("button[type=submit]")
     page.locator("ul[aria-label='Faisables maintenant'] li").first.wait_for()
+    if page_hash is not None:
+        page.goto(adresse + "/#/" + page_hash)
     return page, erreurs
 
 
@@ -108,6 +115,7 @@ def test_fiche_page_du_livre_et_preparer(navigateur, adresse, taille):
 @pytest.mark.parametrize("taille", TAILLES)
 def test_par_lieu_et_carte(navigateur, adresse, taille):
     page, erreurs = ouvrir(navigateur, adresse, taille)
+    page.emulate_media(reduced_motion="reduce")                                      # le zoom ne s'anime pas : le test n'attend rien
     page.goto(adresse + "/#/cocktails/lieux")
     page.get_by_role("button", name="Mexique").click()
     page.locator("ul[aria-label='Recettes du lieu'] li").filter(has_text="Mexican Mule").wait_for()
@@ -121,6 +129,7 @@ def test_par_lieu_et_carte(navigateur, adresse, taille):
     carte.wait_for()
     assert carte.locator("path").count() > 100                                    # les pays sont dessinés, hors ligne
     assert carte.get_by_role("button", name="Mexique : 1").count() == 1           # le pays qui a un cocktail est cliquable
+    assert page.locator("svg[role=img]").count() == 0                              # la carte est un groupe de boutons, pas une image
     # La carte s'est centrée sur le pays choisi : zoomée, avec les noms des pays
     page.locator("svg text").filter(has_text="Mexique").wait_for()
     page.get_by_role("button", name="Recentrer la carte").click()
@@ -156,35 +165,17 @@ def test_pastilles_faisable_et_favori(navigateur, adresse, taille):
 def test_mon_bar_cocher(navigateur, adresse, taille):
     page, erreurs = ouvrir(navigateur, adresse, taille)
     page.goto(adresse + "/#/mon-bar")
-    statut = page.get_by_role("status").first
+    statut = page.locator("p[role=status]").first
     statut.wait_for()
     avant = statut.inner_text()
     case = page.locator("ul[aria-label='Apéritif amer']").get_by_role("checkbox", name="Campari")
     case.click()
-    page.wait_for_function("(a) => document.querySelector('[role=status]').innerText !== a", arg=avant)
+    page.wait_for_function("(a) => document.querySelector('p[role=status]').innerText !== a", arg=avant)
     case.click()                                                                  # remis comme avant
-    page.wait_for_function("(a) => document.querySelector('[role=status]').innerText === a", arg=avant)
+    page.wait_for_function("(a) => document.querySelector('p[role=status]').innerText === a", arg=avant)
     sans_debordement(page)
     assert erreurs == []
 
-
-@pytest.mark.parametrize("taille", TAILLES)
-def test_a_traiter_et_reglages(navigateur, adresse, taille):
-    page, erreurs = ouvrir(navigateur, adresse, taille)
-    page.goto(adresse + "/#/a-traiter")
-    page.get_by_role("link", name="Nouveaux ingrédients").click()
-    page.get_by_text("« liqueur de pissenlit »").wait_for()
-    sans_debordement(page)
-    page.goto(adresse + "/#/a-traiter/recette")
-    page.get_by_text("Brouillon du barman", exact=True).wait_for()
-    page.goto(adresse + "/#/reglages")
-    page.get_by_text("Cocktails du port", exact=True).wait_for()
-    page.get_by_role("button", name="Supprimer Cocktails du port").click()
-    page.get_by_text("Supprimer « Cocktails du port » ?").wait_for()
-    page.get_by_text("Le livre reste 30 jours dans la corbeille").wait_for()
-    page.get_by_role("button", name="Garder").click()                            # rien n'est supprimé
-    sans_debordement(page)
-    assert erreurs == []
 
 
 @pytest.mark.parametrize("taille", TAILLES)
@@ -200,43 +191,55 @@ def test_a_traiter_ouvert_sur_une_tuile(navigateur, adresse, taille):
 
 
 @pytest.mark.parametrize("taille", TAILLES)
-def test_reglages_et_restaurer(navigateur, adresse, taille):
-    """Tuile Réglages (interrupteur remis comme trouvé) et tuile Restaurer (comparer sans appliquer : serveur partagé)."""
-    page, erreurs = ouvrir(navigateur, adresse, taille)
-    page.goto(adresse + "/#/reglages")
-    page.get_by_role("heading", name="Réglages", level=2, exact=True).wait_for()
-    interrupteur = page.get_by_role("switch", name="Recherche d'origine dans Wikidata")
-    assert interrupteur.get_attribute("aria-checked") == "true"
-    interrupteur.click()
-    page.get_by_text("Recherche d'origine coupée").wait_for()
-    assert interrupteur.get_attribute("aria-checked") == "false"
-    interrupteur.click()
-    page.get_by_text("Recherche d'origine rallumée").wait_for()
-    sans_debordement(page)
-    page.get_by_role("heading", name="Restaurer les réglages").wait_for()
+def test_reglages_par_blocs_et_restaurer(navigateur, adresse, taille):
+    """Réglages (0.11.0) : Le bar, Restaurer, Journal, État, version et déconnexion ; la restauration se compare sans s'appliquer."""
+    page, erreurs = ouvrir(navigateur, adresse, taille, "reglages")
+    page.get_by_role("heading", name="Réglages", level=1).wait_for()
+    titres = page.get_by_role("heading", level=2).all_inner_texts()
+    assert titres[:3] == ["Le bar", "Restaurer les réglages", "Journal"] and "État" in titres
+    assert page.get_by_role("switch").count() == 0                              # la recherche d'origine est sous la fiche Wikidata
     page.get_by_role("button", name="Voir les sauvegardes").click()
-    choix = page.get_by_label("Date de la sauvegarde")
+    choix = page.get_by_label("Sauvegarde du")
     choix.wait_for()
     choix.select_option("2026-11-14")
-    page.get_by_role("button", name="Comparer").click()
-    differences = page.locator("ul[aria-label='Différences avec la sauvegarde'] li")
+    differences = page.locator("ul[aria-label='Différences'] li")
     differences.first.wait_for()
-    assert "oui → non" in differences.first.inner_text().replace("\n", " ")
-    page.get_by_role("button", name="Restaurer ces réglages").wait_for()
+    texte = differences.first.inner_text().replace("\n", " ")
+    assert "Recherche d'origine dans Wikidata" in texte and "oui" in texte and "non" in texte
+    assert not re.search(r"recherche_web", page.inner_text("body"))             # jamais le nom technique d'un réglage
+    page.get_by_role("button", name="Restaurer", exact=True).wait_for()          # pas cliqué : le serveur est partagé
     sans_debordement(page)
-    page.get_by_role("button", name="Garder les actuels").click()
-    assert interrupteur.get_attribute("aria-checked") == "true"
+    assert page.get_by_text("Données", exact=True).is_visible()
+    assert page.get_by_text("écriture possible").is_visible()
+    assert page.get_by_role("button", name="Se déconnecter").is_visible()
     assert erreurs == []
 
 
 @pytest.mark.parametrize("taille", TAILLES)
+def test_equivalence_ajoutee_puis_retiree_au_journal(navigateur, adresse, taille):
+    """Une équivalence s'ajoute (une ligne au Journal) et se retire par un BoutonMaintenu (une autre ligne), remise comme trouvée."""
+    page, erreurs = ouvrir(navigateur, adresse, taille, "reglages")
+    page.get_by_role("heading", name="Le bar", level=2).wait_for()
+    page.get_by_label("Premier ingrédient").fill("Sirop de sucre")
+    page.get_by_label("Second ingrédient").fill("Sirop d'agave")
+    page.get_by_role("button", name="Ajouter").click()
+    page.get_by_text("Équivalence ajoutée", exact=False).first.wait_for()
+    page.get_by_text("Équivalence ajoutée : ", exact=False).nth(1).wait_for()   # la ligne du Journal
+    retirer_equivalence(page, taille)
+    page.get_by_text("Équivalence retirée :", exact=False).first.wait_for()
+    sans_debordement(page)
+    assert erreurs == []
+
+
+
+@pytest.mark.parametrize("taille", TAILLES)
 def test_connexion_des_services(navigateur, adresse, taille):
-    """0.8.0 : écran commun (contrat 3) — deux services, donc deux fiches dépliées ; Vérifier ne teste que le sien."""
-    page, erreurs = ouvrir(navigateur, adresse, taille)
-    page.goto(adresse + "/#/connexion")
-    page.get_by_role("heading", name="Connexion").wait_for()
+    """0.11.0 : écran commun (contrat 3) — trois fiches dépliées : Wikidata, Mistral et les livres (un fichier importé)."""
+    page, erreurs = ouvrir(navigateur, adresse, taille, "connexion")
+    page.get_by_role("heading", name="Connexion", level=1).wait_for()
     wikidata = page.locator("article", has=page.get_by_role("heading", name="Wikidata"))
     mistral = page.locator("article", has=page.get_by_role("heading", name="Mistral"))
+    livres = page.locator("article", has=page.get_by_role("heading", name="Livres de cocktails"))
     wikidata.get_by_text("Ce qui est écrit").wait_for()
     wikidata.get_by_text("Rien chez Wikidata").wait_for()
     mistral.get_by_text("Le texte d'une seule recette").wait_for()
@@ -244,15 +247,47 @@ def test_connexion_des_services(navigateur, adresse, taille):
     wikidata.get_by_text("Wikidata répond.").wait_for()                         # le faux Wikidata de la démonstration
     wikidata.get_by_text("Répond", exact=True).wait_for()
     assert mistral.get_by_text("Relié", exact=True).is_visible()                 # pas essayé : seul Wikidata l'a été
+    # Les livres sont un fichier importé : leur contenu et leur date, jamais « Vérifier »
+    livres.get_by_text("3 livres", exact=False).wait_for()
+    assert livres.get_by_role("button", name="Vérifier").count() == 0
+    assert not re.search(r"\d{4}-\d{2}-\d{2}T", livres.inner_text())
     sans_debordement(page)
     assert erreurs == []
+
+
+@pytest.mark.parametrize("taille", TAILLES)
+def test_connexion_livres_gestes_et_reglage_du_lien(navigateur, adresse, taille):
+    """Sous les fiches : Importer, Exporter, Supprimer maintenu pour les livres ; le réglage de Wikidata avec son Enregistrer."""
+    page, erreurs = ouvrir(navigateur, adresse, taille, "connexion")
+    liste = page.locator("ul[aria-label='Livres importés']")
+    liste.get_by_text("Cocktails du port", exact=True).wait_for()
+    assert page.get_by_role("button", name="Importer", exact=True).count() == 1
+    exporter = liste.get_by_role("link", name="Exporter Cocktails du port")
+    assert exporter.get_attribute("href").endswith("/fichier")
+    assert liste.get_by_role("button", name="Supprimer").count() >= 1             # pas cliqué : le serveur est partagé
+    interrupteur = page.get_by_role("switch", name="Recherche d'origine dans Wikidata")
+    assert interrupteur.get_attribute("aria-checked") == "true"
+    enregistrer = page.locator("form[aria-label^='Réglage'] button[type=submit]")
+    assert enregistrer.get_attribute("aria-disabled") == "true"                  # rien n'a changé : pourtour seul
+    interrupteur.click()
+    assert enregistrer.get_attribute("aria-disabled") is None
+    enregistrer.click()
+    page.get_by_text("Réglage enregistré.").wait_for()
+    interrupteur.click()                                                          # remis comme trouvé
+    enregistrer.click()
+    page.wait_for_function("() => document.querySelectorAll('[role=status]').length > 0")
+    page.goto(adresse + "/#/reglages")
+    page.get_by_text("Recherche d'origine dans Wikidata", exact=False).first.wait_for()   # deux lignes du Journal, en français
+    sans_debordement(page)
+    assert erreurs == []
+
 
 
 @pytest.mark.parametrize("taille", TAILLES)
 def test_conseils_et_rubriques_du_livre(navigateur, adresse, taille):
     page, erreurs = ouvrir(navigateur, adresse, taille)
     page.goto(adresse + "/#/cocktails/conseils")
-    page.locator("summary", has_text="Glace").first.wait_for()                  # le thème (liste repliable)
+    page.get_by_role("link", name="Glace").first.wait_for()                     # le thème (liste repliable, ouverte : peu d'éléments)
     sans_debordement(page)
     page.get_by_role("link", name="Glace").first.click()
     page.get_by_role("heading", name="Glace", level=2).wait_for()
@@ -276,9 +311,8 @@ def test_redeposer_un_livre_deja_importe(navigateur, adresse, taille, tmp_path):
     from tools.fabrique import livre_scriptorium
     fichier = tmp_path / "cocktails-du-port.epub"
     fichier.write_bytes(livre_scriptorium())
-    page, erreurs = ouvrir(navigateur, adresse, taille)
-    page.goto(adresse + "/#/reglages")
-    page.get_by_text("Cocktails du port", exact=True).wait_for()
+    page, erreurs = ouvrir(navigateur, adresse, taille, "connexion")
+    page.locator("input[type=file]").wait_for(state="attached")
     page.locator("input[type=file]").set_input_files(str(fichier))
     page.get_by_text("Ce livre est déjà importé").wait_for()
     page.get_by_role("button", name="Réimporter à neuf").wait_for()
@@ -331,3 +365,193 @@ def test_liste_de_plus_de_cinq_elements_repliee_puis_ouverte(navigateur, adresse
     assert bloc.get_attribute("open") is None
     sans_debordement(page)
     assert erreurs == []
+
+
+def maintenir(page, bouton, duree_ms=1800):
+    """Appui maintenu au-delà de 1,5 s sur un BoutonMaintenu (souris : le chemin de PC, que Chromium prend aussi à 390 px)."""
+    b = bouton.bounding_box()
+    page.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
+    page.wait_for_timeout(500)                                                    # le nom se déplie au survol
+    b = bouton.bounding_box()
+    page.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
+    page.mouse.down()
+    page.wait_for_timeout(duree_ms)
+    page.mouse.up()
+
+
+def retirer_equivalence(page, taille):
+    liste = page.locator("ul[aria-label='Équivalences déclarées']")
+    liste.wait_for()
+    maintenir(page, liste.get_by_role("button", name="Retirer").first)
+    page.wait_for_function("() => !document.querySelector(\"ul[aria-label='Équivalences déclarées']\")")
+
+
+# ---------------------------------------------------------------- 0.11.0 : charte 0.17 (rail, écran d'ouverture, À traiter, changelog)
+
+ISO = re.compile(r"\d{4}-\d{2}-\d{2}(T|\b)")
+UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+PAGES = ["a-traiter", "au-bar", "cocktails", "cocktails/lieux", "cocktails/conseils", "mon-bar", "connexion", "reglages", "cocktail/1"]
+
+
+@pytest.mark.parametrize("taille", TAILLES)
+def test_ordre_du_menu_et_rail(navigateur, adresse, taille):
+    page, erreurs = ouvrir(navigateur, adresse, taille, "mon-bar")
+    entrees = page.locator("nav[aria-label=Sections] > a")
+    noms = [e.get_attribute("aria-label").split(",")[0] for e in entrees.all()]
+    assert noms == ["À traiter", "Au bar", "Cocktails", "Mon bar", "Connexion", "Réglages"]    # À traiter d'abord, Réglages en dernier
+    assert page.locator("nav[aria-label=Sections] > a[aria-current=page]").get_attribute("aria-label") == "Mon bar"
+    if taille == "pc":
+        rail = page.get_by_role("navigation", name="Sections")
+        assert rail.locator("img[src='/icone.svg']").is_visible()                  # l'icône de l'appli, puis son nom
+        assert rail.get_by_text("Comptoir", exact=True).first.is_visible()
+        assert re.fullmatch(r"Comptoir \d+\.\d+\.\d+", rail.locator("[data-version]").inner_text().strip())
+    else:
+        assert not page.locator("nav[aria-label=Sections] img").is_visible()
+        page.goto(adresse + "/#/reglages")
+        page.get_by_role("button", name=re.compile("Nouveautés de la version")).wait_for()   # iPhone : la version est en bas de Réglages
+    sans_debordement(page)
+    assert erreurs == []
+    page.close()
+
+
+def test_ecran_d_ouverture_et_adresses_precises(navigateur, adresse):
+    page, erreurs = ouvrir(navigateur, adresse, "pc")
+    page.goto(adresse + "/#/")                                                   # adresse vide : l'écran principal, Au bar
+    page.get_by_role("heading", level=1, name="Au bar").wait_for()
+    page.goto(adresse + "/#/a-traiter?tuile=ingredient")                         # adresse précise : l'écran demandé
+    page.get_by_role("heading", level=1, name="À traiter").wait_for()
+    page.goto(adresse + "/#/reglages")
+    page.get_by_role("heading", level=1, name="Réglages").wait_for()
+    page.goto(adresse + "/#/nimporte-quoi")                                       # adresse inconnue : réécrite vers l'écran principal
+    page.get_by_role("heading", level=1, name="Au bar").wait_for()
+    assert page.evaluate("location.hash") == "#/au-bar"
+    assert erreurs == []
+    page.close()
+
+
+@pytest.mark.parametrize("taille", ["pc", "iphone"])
+def test_a_traiter_tuile_donnees_et_compteur(navigateur, adresse, taille):
+    """Le dossier de données refuse l'écriture : une tuile « donnees » qui explique, et le compteur du rail la compte (contrat 4)."""
+    tuiles = {"tuiles": [{"type": "donnees", "nom": "Dossier de données", "nombre": 1},
+                         {"type": "recette", "nom": "Recettes à vérifier", "nombre": 0}], "elements": []}
+    maison = {"contrat": 4, "lien": "#/a-traiter", "total": 1, "le": "2026-12-20T10:00:00+00:00",
+              "tuiles": [{"id": "donnees", "nom": "Dossier de données", "nombre": 1, "lien": "#/a-traiter?tuile=donnees"}]}
+    page, erreurs = ouvrir(navigateur, adresse, taille, "a-traiter?tuile=donnees",
+                           routes={r"/api/a-traiter$": (200, tuiles), r"/api/maison/a-traiter$": (200, maison)})
+    page.get_by_text("Le dossier de données refuse l'écriture").wait_for()
+    assert page.locator("#donnees").is_visible()
+    assert page.get_by_text("Recettes à vérifier").count() == 0                   # une tuile à 0 ne s'affiche pas
+    assert page.locator("nav[aria-label=Sections] > a[aria-label='À traiter, 1']").count() == 1
+    sans_debordement(page)
+    assert erreurs == []
+    page.close()
+
+
+@pytest.mark.parametrize("taille", ["pc", "iphone"])
+def test_a_traiter_rien(navigateur, adresse, taille):
+    rien = {"tuiles": [{"type": "recette", "nom": "Recettes à vérifier", "nombre": 0}], "elements": []}
+    maison = {"contrat": 4, "lien": "#/a-traiter", "total": 0, "tuiles": [], "le": "2026-12-20T10:00:00+00:00"}
+    page, erreurs = ouvrir(navigateur, adresse, taille, "a-traiter",
+                           routes={r"/api/a-traiter$": (200, rien), r"/api/maison/a-traiter$": (200, maison)})
+    page.get_by_text("Rien à traiter.").wait_for()
+    assert page.get_by_role("main").get_by_role("button").count() == 0            # une bonne nouvelle : aucune action
+    assert page.get_by_role("main").get_by_role("link").count() == 0
+    assert erreurs == []
+    page.close()
+
+
+MD = {"version": "0.11.0", "versions": [
+    {"version": "0.11.0", "date": "2026-12-20", "titre": "Essai",
+     "texte": "- **Gras** et `code`\n- <img src=x onerror=window.pirate=1> [piège](javascript:window.pirate=2) [sûr](https://example.org/a)"}]}
+
+
+@pytest.mark.parametrize("taille", ["pc", "iphone"])
+def test_changelog_depuis_la_version(navigateur, adresse, taille):
+    page, erreurs = ouvrir(navigateur, adresse, taille, "reglages", routes={r"/api/changelog$": (200, MD)})
+    ouvreur = page.locator("[data-version]") if taille == "pc" else page.get_by_role("button", name=re.compile("Nouveautés de la version"))
+    ouvreur.click()
+    dialogue = page.get_by_role("dialog")
+    dialogue.get_by_text("Gras", exact=True).wait_for()
+    assert "20 déc. 2026" in dialogue.inner_text() and not ISO.search(dialogue.inner_text())
+    assert page.evaluate("window.pirate") is None                                  # rien du texte ne s'exécute
+    assert dialogue.locator("img, script").count() == 0
+    page.keyboard.press("Escape")
+    dialogue.wait_for(state="detached")
+    assert erreurs == []
+    page.close()
+
+
+@pytest.mark.parametrize("page_hash", PAGES)
+@pytest.mark.parametrize("taille", ["pc", "iphone"])
+def test_aucune_date_machine_ni_identifiant_a_l_ecran(navigateur, adresse, taille, page_hash):
+    page, erreurs = ouvrir(navigateur, adresse, taille, page_hash)
+    page.wait_for_timeout(700)
+    page.evaluate("document.querySelectorAll('details').forEach((d) => { d.open = true })")
+    page.wait_for_timeout(200)
+    texte = page.inner_text("body")
+    assert not ISO.search(texte), ISO.search(texte)
+    assert not UUID.search(texte)
+    assert "COMPTOIR_" not in texte and "/data" not in texte and "/home/" not in texte      # ni variable, ni chemin, ni adresse interne
+    sans_debordement(page)                                                          # y compris à 390 px
+    assert erreurs == []
+    page.close()
+
+
+@pytest.mark.parametrize("page_hash", PAGES + ["a-traiter/ingredient", "a-traiter/recette"])
+@pytest.mark.parametrize("taille", ["pc", "iphone"])
+def test_un_seul_bouton_plein_par_bloc_et_hauteur_commune(navigateur, adresse, taille, page_hash):
+    page, erreurs = ouvrir(navigateur, adresse, taille, page_hash)
+    page.wait_for_timeout(700)
+    plein = page.evaluate("""() => {
+        const sonde = document.createElement('i'); sonde.style.background = 'var(--primary)'; document.body.append(sonde)
+        const primaire = getComputedStyle(sonde).backgroundColor; sonde.remove()
+        const sortie = []
+        const BLOC = 'section, [data-bloc]'                       // un bloc : une section, ou une carte marquée data-bloc
+        for (const bloc of document.querySelectorAll(BLOC)) {
+          const n = [...bloc.querySelectorAll('[data-slot=button]')].filter((b) =>
+            b.closest(BLOC) === bloc && getComputedStyle(b).backgroundColor === primaire).length
+          if (n > 1) sortie.push((bloc.getAttribute('aria-label') || bloc.querySelector('h2')?.textContent || '?') + ' : ' + n)
+        }
+        return sortie
+    }""")
+    assert plein == [], f"plus d'un bouton plein dans : {plein}"
+    hauteurs = page.evaluate("""() => [...document.querySelectorAll('[data-slot=button]')]
+        .filter((b) => b.getBoundingClientRect().height > 0 && !b.matches('[class*=size-]') && !b.getAttribute('aria-label') && !b.matches('[role=checkbox]'))
+        .map((b) => Math.round(b.getBoundingClientRect().height))""")
+    attendu = 40 if taille == "pc" else 44
+    assert set(hauteurs) <= {attendu}, (attendu, sorted(set(hauteurs)))
+    assert erreurs == []
+    page.close()
+
+
+def test_couleur_prune_et_contrastes(navigateur, adresse):
+    """--app est la prune #974e89 ; --app-texte et --app-contraste tiennent 4,5:1 (texte sur la carte, texte sur --app)."""
+    page, erreurs = ouvrir(navigateur, adresse, "pc", "mon-bar")
+    page.wait_for_timeout(300)
+    couleurs = page.evaluate("""() => {
+        const toile = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
+        const lire = (v) => { const e = document.createElement('i'); e.style.color = v; document.body.append(e)
+          toile.clearRect(0, 0, 1, 1); toile.fillStyle = getComputedStyle(e).color; e.remove(); toile.fillRect(0, 0, 1, 1)
+          const [r, g, b] = toile.getImageData(0, 0, 1, 1).data; return `rgb(${r}, ${g}, ${b})` }
+        return { app: lire('var(--app)'), texte: lire('var(--app-texte)'), contraste: lire('var(--app-contraste)'), carte: lire('var(--card)') }
+    }""")
+    def rgb(c):
+        n = [float(x) for x in re.findall(r"[\d.]+", c)[:3]]
+        if "oklch" in c or "color(" in c:
+            raise AssertionError(c)
+        return n
+    def lum(c):
+        def f(v):
+            v /= 255
+            return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+        r, g, b = [f(x) for x in rgb(c)]
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    def rapport(a, b):
+        x, y = sorted((lum(a), lum(b)), reverse=True)
+        return (x + 0.05) / (y + 0.05)
+    assert couleurs["app"] == "rgb(151, 78, 137)"                                    # #974e89
+    assert rapport(couleurs["app"], couleurs["carte"]) >= 3                          # fonds pleins et pourtours : 3,04:1
+    assert rapport(couleurs["texte"], couleurs["carte"]) >= 4.5
+    assert rapport(couleurs["contraste"], couleurs["app"]) >= 4.5
+    assert erreurs == []
+    page.close()

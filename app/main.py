@@ -9,13 +9,19 @@ d'une recette à Mistral. Tout ce qu'il écrit reste dans son dossier de donnée
 <data>/copies ; /health ajoute version_socle, taches et copie_base. Un seul worker uvicorn (registre en mémoire).
 0.8.0 (fiches « Connexion » communes, contrat 3, socle 0.11.0) : /api/maison/services s'ouvre à la session ou à
 ANNEAU_CLE (jamais à MAISON_JETON), voir la section « fiches Connexion ».
+0.11.0 (charte commune 0.17.0, socle 0.17.2) : Journal commun (journal.db) à la place de l'ancienne table `journal`
+(reprise sans perte, ligne par ligne), /api/etat (dossier de données essayé au démarrage puis chaque heure, tuile « À traiter »
+si l'écriture est refusée), /api/changelog, même origine exigée sur toute écriture, les livres EPUB en fiche « source » de
+Connexion, la recherche d'origine en réglage de la fiche Wikidata. Anciennes routes /api/sources et /api/journal retirées.
 """
 from __future__ import annotations
 
 import asyncio
 import hashlib
 import json
+import logging
 import re
+import sqlite3
 import urllib.error
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
@@ -25,15 +31,16 @@ import httpx
 from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 
-from . import __version__, epub, maison, mistral
+from . import __version__, epub, journal as historique, maison, mistral
 from .auth import COMMUN, DUREE, Sessions, en_https
-from .base import Base, maintenant
+from .base import Base, instant_precis, maintenant
 from .calcul import Bar, calculer, manquants
-from .config import APPLI, EXCLUS_SAUVEGARDE, REGLAGES, REPRISES, Config, charger
+from .config import APPLI, EXCLUS_SAUVEGARDE, REGLAGES, REGLAGES_SECRETS, REPRISES, Config, charger
 from .ingredients import Arbre, lire_ligne, normaliser, rapprocher
 from .lieux import Lieux
 from .travail import Travail
 
+log = logging.getLogger("comptoir")
 ETAT: dict = {}
 PUBLIQUES = ("/api/connexion", "/api/session")
 SEUIL_CONFIANCE = 0.6
@@ -48,31 +55,120 @@ def _generation(cfg: Config) -> int:
         return 0
 
 
+# ---------------------------------------------------------------- dossier de données (0.11.0, charte § 8)
+# Le dossier de données est essayé en écriture au démarrage puis toutes les heures : un refus devient la tuile « Dossier de
+# données » de À traiter (jamais acceptable) et fait échouer le tour de la tâche suivie (/health). Plus de bloc ni de
+# bouton « fichier témoin » dans Réglages : seulement la ligne d'état.
+TACHE_DONNEES = "ecriture-du-dossier"
+PERIODE_DONNEES_S = 3600
+ID_TUILE_DONNEES = "donnees"
+
+
+def _essai_ecriture(dossier: Path) -> str:
+    """Écrit un fichier d'essai puis l'efface. « ok » ; « ecriture » : l'écriture est refusée (volume plein, en lecture
+    seule, parti) ; « effacement » : l'écriture passe mais le fichier d'essai ne s'efface pas (le dossier reste utilisable)."""
+    essai = dossier / ".essai-ecriture"
+    try:
+        essai.write_text("ok")
+    except OSError:
+        return "ecriture"
+    try:
+        essai.unlink()
+    except OSError:
+        return "effacement"
+    return "ok"
+
+
+def verifier_donnees() -> bool:
+    """Essaie d'écrire dans le dossier de données et garde le résultat dans ETAT. Un refus : l'« À traiter » se recalcule et
+    le tour échoue (OSError). Un fichier d'essai qui ne s'efface pas n'est pas un refus d'écriture (avertissement seulement)."""
+    cfg = ETAT.get("cfg")
+    if cfg is None:
+        return False
+    avant = ETAT.get("donnees_ecriture")
+    resultat = _essai_ecriture(cfg.data)
+    if resultat == "effacement":
+        log.warning("le dossier de données accepte l'écriture mais pas l'effacement du fichier d'essai")
+    ok = resultat != "ecriture"
+    ETAT["donnees_ecriture"] = ok
+    if avant is not ok and "a_traiter" in ETAT:
+        ETAT["a_traiter"].oublier()
+    if not ok:
+        log.warning("le dossier de données refuse l'écriture")
+        raise OSError("le dossier de données refuse l'écriture")
+    return ok
+
+
+async def surveiller_donnees(dormir=asyncio.sleep, tours: int | None = None) -> None:
+    """Boucle d'une heure (tâche régulière du registre TACHES) ; `dormir` et `tours` servent aux tests."""
+    fait = 0
+    while tours is None or fait < tours:
+        await dormir(PERIODE_DONNEES_S)
+        try:
+            async with maison.TACHES.tour_async(TACHE_DONNEES):
+                await asyncio.to_thread(verifier_donnees)
+        except Exception as exc:                                  # noqa: BLE001 — la boucle ne meurt pas
+            log.warning("essai d'écriture du dossier de données raté (%s)", maison.message_erreur(exc))
+        fait += 1
+
+
 @asynccontextmanager
 async def cycle(app: FastAPI):
     cfg: Config = ETAT.get("cfg") or charger()
     for d in ("", "livres", "photos"):
         (cfg.data / d).mkdir(parents=True, exist_ok=True)
     base = Base(cfg.data)
+    # 0.11.0 : le Journal commun s'ouvre d'abord (les reprises y laissent une ligne). Base du journal illisible : l'appli
+    # démarre quand même (journal absent, routes en 503).
+    ETAT["journal"] = app.state.journal = None
+    try:
+        j = historique.Journal(cfg.data / "journal.db")
+        for quoi, annuleur in ANNULEURS.items():
+            j.annuleur(quoi, annuleur)
+        ETAT["journal"] = app.state.journal = j
+    except (OSError, sqlite3.Error) as exc:
+        log.warning("journal indisponible (%s)", maison.message_erreur(exc))
     # Réglages d'usage : <data>/reglages.json ; l'ancienne variable de la stack n'est lue qu'au premier démarrage
-    reglages = maison.Reglages(cfg.data / "reglages.json", REGLAGES, REPRISES)
-    for k in reglages.repris:
-        base.noter("reglage", NOMS_REGLAGES.get(k, k), f"repris de la stack ({REPRISES[k]}) au premier démarrage : "
-                   f"{_texte(reglages.get(k))} ; il se change maintenant dans Réglages")
+    reglages = maison.Reglages(cfg.data / "reglages.json", REGLAGES, REPRISES, REGLAGES_SECRETS)
     ETAT.update(cfg=cfg, base=base, reglages=reglages, sessions=Sessions(APPLI, cfg.password, _generation(cfg)), lieux=Lieux())
+    for k in reglages.repris:      # le nom de la variable reste dans le détail replié, jamais dans la phrase
+        _noter("reglage", f"« {_libelle_reglage(k)} » repris de la stack au premier démarrage : {_texte(reglages.get(k))}. "
+                          "Il se change maintenant dans Connexion.", "automatique", detail=f"Variable lue : {REPRISES[k]}.")
+    ETAT["a_traiter"] = A_TRAITER
+    ETAT.setdefault("lire_anneau", None)
     recharger_arbre()
-    travail = Travail(base, ETAT["lieux"], cfg, reglages, ETAT.get("client_wikidata"))
+    travail = Travail(base, ETAT["lieux"], cfg, reglages, ETAT.get("client_wikidata"), noter=_noter)
     ETAT["travail"] = travail
     if cfg.travail_auto:
         travail.demarrer()
     maison.TACHES.declarer(TACHE_IMPORT, type="demande")
+    maison.TACHES.declarer(TACHE_REPRISE, type="demande")
+    # Le dossier de données s'essaie d'abord ; un refus fait échouer le tour, jamais le démarrage
+    maison.TACHES.declarer(TACHE_DONNEES, PERIODE_DONNEES_S)
+    try:
+        with maison.TACHES.tour(TACHE_DONNEES):
+            verifier_donnees()
+    except OSError:
+        pass                                  # déjà dit : ETAT["donnees_ecriture"] vaut False, la tâche est en erreur
+    taches: list[asyncio.Task] = [asyncio.create_task(surveiller_donnees())]
     # 0.7.0 : copie cohérente de la base chaque nuit (heure de Paris), dans <data>/copies
-    copie = asyncio.create_task(maison.planifier_copie(APPLI, [cfg.data / "comptoir.db"], cfg.data / "copies",
-                                                       maison.HEURES_COPIE[APPLI]))
-    yield
-    copie.cancel()
-    travail.arreter()
-    base.fermer()
+    taches.append(asyncio.create_task(maison.planifier_copie(APPLI, [cfg.data / "comptoir.db"], cfg.data / "copies",
+                                                             maison.HEURES_COPIE[APPLI])))
+    if ETAT["journal"] is not None:
+        taches.append(asyncio.create_task(ETAT["journal"].planifier_purge()))
+        if cfg.travail_auto:
+            taches.append(asyncio.create_task(_reprendre_en_fond(base, ETAT["journal"])))   # le démarrage n'attend pas
+        else:
+            _reprendre_ancien_historique(base, ETAT["journal"])         # tests : tout est repris avant la première requête
+    ETAT["taches"] = taches
+    try:
+        yield
+    finally:
+        for t in taches:
+            t.cancel()
+        await asyncio.gather(*taches, return_exceptions=True)
+        travail.arreter()
+        base.fermer()
 
 
 app = FastAPI(title=APPLI, version=__version__, lifespan=cycle, docs_url=None, redoc_url=None)
@@ -93,15 +189,46 @@ def recharger_arbre() -> Arbre:
 
 # ================================================================ sécurité
 
+def _origine_permise(request: Request) -> None:
+    """Origin / Sec-Fetch-Site ne doivent pas montrer un autre site (0.11.0 : toute écriture sous /api/, pas seulement
+    les routes qui lisent du JSON)."""
+    # Sec-Fetch-Site est posé par le navigateur lui-même : fiable même derrière Tailscale Serve ou un relais qui
+    # réécrit Host. Sans lui (vieux navigateur, programme), on compare Origin et Host.
+    site = request.headers.get("sec-fetch-site")
+    if site:
+        if site not in ("same-origin", "none"):
+            raise HTTPException(403, "Demande venue d'un autre site : refusée.")
+        return
+    origine = request.headers.get("origin")
+    if origine:
+        hote = origine.split("://", 1)[-1].split("/", 1)[0]
+        if hote != request.headers.get("host"):
+            raise HTTPException(403, "Demande venue d'un autre site : refusée.")
+
+
 @app.middleware("http")
 async def garde(request: Request, appel):
+    # /externe/… n'est pas gardé ici : chaque route y vérifie le jeton commun elle-même.
     chemin = request.url.path
-    if chemin.startswith("/api/") and chemin not in PUBLIQUES and not ETAT["sessions"].connecte(request.cookies):
-        return JSONResponse({"detail": "Connexion nécessaire."}, status_code=401)
+    if chemin.startswith("/api/"):
+        if chemin not in PUBLIQUES and not ETAT["sessions"].connecte(request.cookies):
+            return JSONResponse({"detail": "Connexion nécessaire."}, status_code=401)
+        # 0.11.0 : toute écriture venue d'un autre site est refusée, quelle que soit la route (sauf la connexion)
+        if request.method not in ("GET", "HEAD", "OPTIONS") and chemin != "/api/connexion":
+            try:
+                _origine_permise(request)
+            except HTTPException as exc:
+                return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
     reponse = await appel(request)
     if chemin.startswith("/api/") and "Cache-Control" not in reponse.headers:
         reponse.headers["Cache-Control"] = "no-store"
     return reponse
+
+
+def exiger_ecriture(quoi: str = "") -> None:
+    """Comptoir n'écrit chez aucun service extérieur : il n'a pas de mode lecture seule. La fonction existe parce que le
+    Journal commun la demande à chaque appli (garde de ses annuleurs) ; ici elle ne refuse jamais."""
+    return None
 
 
 @app.get("/health")
@@ -150,6 +277,26 @@ def deconnexion():
     return r
 
 
+# ---------------------------------------------------------------- état du dossier de données (0.11.0)
+
+@app.get("/api/etat")
+def etat():
+    """Les lignes d'état de Réglages : le dossier de données accepte-t-il l'écriture ? Comptoir n'écrit chez aucun
+    service : pas de mode lecture seule, donc pas de ligne « Écriture »."""
+    return {"donnees_ecriture": bool(ETAT.get("donnees_ecriture"))}
+
+
+# ---------------------------------------------------------------- journal des versions (0.11.0)
+CHANGELOG = Path(__file__).resolve().parent.parent / "CHANGELOG.md"      # dans l'image : /app/CHANGELOG.md (Dockerfile)
+
+
+@app.get("/api/changelog")
+def changelog():
+    """Les 10 dernières versions (Markdown brut, jamais d'HTML) : {"version", "versions": [{version, date, titre, texte}]}."""
+    cfg: Config = ETAT["cfg"]
+    return {"version": __version__, "versions": maison.lire_changelog(cfg.changelog or CHANGELOG, 10)}
+
+
 # ================================================================ outils communs
 
 def cle_alpha(texte: str) -> str:
@@ -164,8 +311,8 @@ ACTIVES = "FROM recette r JOIN livre l ON l.id = r.livre_id WHERE l.supprime_le 
 
 def _lignes_par_recette() -> dict[int, list[dict]]:
     res: dict[int, list[dict]] = {}
-    for l in B().lire(f"SELECT g.* FROM ligne g JOIN recette r ON r.id = g.recette_id JOIN livre l ON l.id = r.livre_id "
-                      f"WHERE l.supprime_le IS NULL AND r.etat != 'ignore' ORDER BY g.recette_id, g.ordre"):
+    for l in B().lire("SELECT g.* FROM ligne g JOIN recette r ON r.id = g.recette_id JOIN livre l ON l.id = r.livre_id "
+                      "WHERE l.supprime_le IS NULL AND r.etat != 'ignore' ORDER BY g.recette_id, g.ordre"):
         res.setdefault(l["recette_id"], []).append(l)
     return res
 
@@ -180,7 +327,7 @@ def _calcul() -> dict:
 
 
 def _compte_a_traiter() -> int:
-    return B().un(f"""SELECT COUNT(*) n FROM a_traiter t LEFT JOIN recette r ON r.id = t.recette_id LEFT JOIN livre l ON l.id = r.livre_id
+    return (0 if ETAT.get("donnees_ecriture", True) else 1) + B().un("""SELECT COUNT(*) n FROM a_traiter t LEFT JOIN recette r ON r.id = t.recette_id LEFT JOIN livre l ON l.id = r.livre_id
                       WHERE t.resolu_le IS NULL AND (t.recette_id IS NULL OR (l.supprime_le IS NULL AND r.etat != 'ignore'))""")["n"]
 
 
@@ -246,6 +393,324 @@ def _lieux_recette(cnx, recette_id: int, titre: str, textes: str, rubrique_origi
             break
 
 
+# ================================================================ journal commun (0.11.0, charte § 11)
+# Une ligne par chose faite, en phrase du quotidien (jamais un nom de variable, un identifiant ou un message brut ; le texte
+# technique va dans `detail`, replié à l'écran). Origines : « ecran » (un geste de l'écran), « automatique » (la tâche de
+# fond : purge de la corbeille, reprise d'un réglage), « externe » (aucune aujourd'hui : Comptoir n'a pas de porte à jeton
+# qui écrit). « Annuler » : seulement si ce qui a été fait n'a pas changé depuis (chaque annuleur le vérifie, et dit
+# pourquoi s'il refuse). Les titres des livres sont ceux des livres du foyer : ils ne sont jamais écrits dans le dépôt.
+
+def _noter(quoi: str, phrase: str, origine: str = "ecran", service: str | None = None, avant: dict | None = None,
+           apres: dict | None = None, annulable: bool = False, detail: str | None = None):
+    """Écrit au Journal ; rend le numéro de la ligne (None si le Journal est absent ou en panne : une panne du Journal
+    n'empêche jamais un geste, il est déjà fait)."""
+    j = ETAT.get("journal")
+    if j is None:
+        return None
+    try:
+        return j.ecrire(quoi, phrase, origine, service, avant=avant, apres=apres, annulable=annulable, detail=detail)
+    except Exception as exc:                                       # noqa: BLE001
+        log.warning("geste fait, mais non noté au Journal (%s)", maison.message_erreur(exc))
+        return None
+
+
+def _libelle_reglage(cle: str) -> str:
+    return NOMS_REGLAGES.get(cle, "Un réglage")
+
+
+def _noter_reglages(avant: dict, apres: dict, debut: str = "Réglage modifié", origine: str = "ecran") -> None:
+    """Une ligne annulable par lot de réglages changés (aucun secret ici : voir REGLAGES_SECRETS)."""
+    changes = [k for k in apres if apres[k] != avant.get(k)]
+    if changes:
+        _noter("reglage", f"{debut} : {', '.join(_libelle_reglage(k) for k in changes)}.", origine,
+               avant={k: avant.get(k) for k in changes}, apres={k: apres[k] for k in changes}, annulable=True)
+
+
+def _defaire_reglage(avant, apres) -> None:
+    """Remet l'ancienne valeur SEULEMENT si la valeur actuelle est encore celle d'après (vérifié et écrit sous le même
+    verrou). Permis comme tout réglage : ils sont à l'appli (charte § 8)."""
+    try:
+        R().changer_si(apres or {}, avant or {})
+    except maison.ValeurChangee as exc:
+        raise historique.PlusAnnulable("Ce réglage a changé depuis : rien n'a été remis.") from exc
+
+
+def _etat_recette(recette_id: int) -> dict | None:
+    r = B().un("SELECT titre, chapeau, etapes, etat, source FROM recette WHERE id = ?", recette_id)
+    if not r:
+        return None
+    return {"titre": r["titre"], "chapeau": r["chapeau"], "etapes": json.loads(r["etapes"]), "etat": r["etat"],
+            "source": r["source"], "lignes": [l["texte"] for l in B().lire("SELECT texte FROM ligne WHERE recette_id = ? ORDER BY ordre", recette_id)]}
+
+
+def _defaire_correction(avant, apres) -> None:
+    avant, apres = avant or {}, apres or {}
+    rid = apres.get("recette")
+    actuel = _etat_recette(rid) if rid else None
+    if actuel is None:
+        raise historique.PlusAnnulable("Cette recette n'existe plus : rien n'a été remis.")
+    if any(actuel.get(k) != apres.get(k) for k in ("titre", "chapeau", "etapes", "etat", "source", "lignes")):
+        raise historique.PlusAnnulable("Cette recette a changé depuis : rien n'a été remis.")
+    with B().transaction() as cnx:
+        cnx.execute("UPDATE recette SET titre = ?, chapeau = ?, etapes = ?, etat = ?, source = ?, modifie_le = ? WHERE id = ?",
+                    (avant["titre"], avant["chapeau"], json.dumps(avant["etapes"], ensure_ascii=False), avant["etat"],
+                     avant["source"], maintenant(), rid))
+        # Les questions reviennent comme avant : celles que la correction a posées s'en vont, celles qu'elle a fermées se rouvrent,
+        # les ingrédients inconnus de l'ancien texte redeviennent une question, les lieux évoqués se recalculent avec l'ancien titre
+        for q in apres.get("creees", []):
+            cnx.execute("DELETE FROM a_traiter WHERE id = ? AND resolu_le IS NULL", (q,))
+        for q in avant.get("fermees", []):
+            cnx.execute("UPDATE a_traiter SET resolu_le = NULL WHERE id = ?", (q,))
+        for inconnu in _ecrire_lignes(cnx, rid, avant["lignes"]):
+            _question_ingredient(cnx, rid, inconnu)
+        if avant["titre"] != apres["titre"]:
+            cnx.execute("DELETE FROM lieu_recette WHERE recette_id = ? AND sorte = 'evoque' AND source = 'regle'", (rid,))
+            cnx.execute("DELETE FROM a_traiter WHERE recette_id = ? AND type = 'evoque' AND resolu_le IS NULL", (rid,))
+            _lieux_recette(cnx, rid, avant["titre"], "")
+
+
+def _defaire_ecartee(avant, apres) -> None:
+    avant, apres = avant or {}, apres or {}
+    r = B().un("SELECT etat FROM recette WHERE id = ?", apres.get("recette"))
+    if not r:
+        raise historique.PlusAnnulable("Cette recette n'existe plus : rien n'a été remis.")
+    if r["etat"] != "ignore":
+        raise historique.PlusAnnulable("Cette recette a changé depuis : rien n'a été remis.")
+    with B().transaction() as cnx:
+        cnx.execute("UPDATE recette SET etat = ?, modifie_le = ? WHERE id = ?", (avant["etat"], maintenant(), apres["recette"]))
+        for q in avant.get("fermees", []):
+            cnx.execute("UPDATE a_traiter SET resolu_le = NULL WHERE id = ?", (q,))
+        for x in avant.get("reaffectees", []):                       # la question d'ingrédient repart chez sa première recette
+            cnx.execute("UPDATE a_traiter SET recette_id = ? WHERE id = ? AND recette_id = ? AND resolu_le IS NULL", (x["de"], x["id"], x["vers"]))
+
+
+def _defaire_rattachement(avant, apres) -> None:
+    avant, apres = avant or {}, apres or {}
+    alias = B().un("SELECT ingredient FROM alias WHERE texte = ?", avant.get("alias"))
+    if not alias or alias["ingredient"] != apres.get("ingredient"):
+        raise historique.PlusAnnulable("Ce rattachement a changé depuis : rien n'a été remis.")
+    for lid in avant.get("lignes", []):
+        l = B().un("SELECT ingredient FROM ligne WHERE id = ?", lid)
+        if l and l["ingredient"] != apres["ingredient"]:
+            raise historique.PlusAnnulable("Une ligne de recette a changé depuis : rien n'a été remis.")
+    cree = avant.get("cree")
+    if cree:                                    # l'ingrédient créé par « Créer » : retiré s'il ne sert plus à rien d'autre
+        sert = B().un("""SELECT 1 x FROM bar WHERE ingredient = ? UNION SELECT 1 FROM frais WHERE ingredient = ?
+                         UNION SELECT 1 FROM equivalence WHERE a = ? OR b = ? UNION SELECT 1 FROM ingredient_ajoute WHERE parent = ?
+                         UNION SELECT 1 FROM alias WHERE ingredient = ? AND texte != ?""",
+                      cree, cree, cree, cree, cree, cree, avant["alias"])
+        autres = [l for l in B().lire("SELECT id FROM ligne WHERE ingredient = ?", cree) if l["id"] not in avant.get("lignes", [])]
+        if sert or autres:
+            raise historique.PlusAnnulable("Cet ingrédient sert à autre chose depuis (bar, équivalence, autre recette) : rien n'a été remis.")
+    with B().transaction() as cnx:
+        cnx.execute("DELETE FROM alias WHERE texte = ?", (avant["alias"],))
+        for lid in avant.get("lignes", []):
+            cnx.execute("UPDATE ligne SET ingredient = NULL, facultatif = ? WHERE id = ?", (int((avant.get("facultatif") or {}).get(str(lid), 0)), lid))
+        if cree:
+            cnx.execute("DELETE FROM ingredient_ajoute WHERE id = ?", (cree,))
+        # La question se rouvre, sauf si une question ouverte pour ce même nom existe déjà (jamais deux)
+        if cnx.execute("SELECT 1 FROM a_traiter WHERE type = 'ingredient' AND cle = ? AND resolu_le IS NULL", (avant["alias"],)).fetchone() is None:
+            cnx.execute("UPDATE a_traiter SET resolu_le = NULL WHERE id = ?", (avant["a_traiter"],))
+    recharger_arbre()
+
+
+def _defaire_suppression(avant, apres) -> None:
+    apres = apres or {}
+    l = B().un("SELECT supprime_le FROM livre WHERE id = ?", apres.get("livre"))
+    if not l or l["supprime_le"] != apres.get("supprime_le"):
+        raise historique.PlusAnnulable("Ce livre a changé depuis (restauré ou effacé) : rien n'a été remis.")
+    B().ecrire("UPDATE livre SET supprime_le = NULL WHERE id = ?", apres["livre"])
+
+
+def _defaire_equivalence_ajoutee(avant, apres) -> None:
+    a, b, le = (apres or {}).get("a"), (apres or {}).get("b"), (apres or {}).get("ajoutee_le")
+    ligne = B().un("SELECT ajoutee_le FROM equivalence WHERE a = ? AND b = ?", a, b)
+    if not ligne:
+        raise historique.PlusAnnulable("Cette équivalence n'existe plus : rien n'a été remis.")
+    if ligne["ajoutee_le"] != le:
+        raise historique.PlusAnnulable("Cette équivalence a été retirée puis posée de nouveau depuis : rien n'a été remis.")
+    B().ecrire("DELETE FROM equivalence WHERE a = ? AND b = ? AND ajoutee_le = ?", a, b, le)
+
+
+def _defaire_equivalence_retiree(avant, apres) -> None:
+    a, b = (avant or {}).get("a"), (avant or {}).get("b")
+    if B().un("SELECT 1 x FROM equivalence WHERE a = ? AND b = ?", a, b):
+        raise historique.PlusAnnulable("Cette équivalence a été remise depuis : rien n'a été fait.")
+    if a not in ETAT["arbre"].noeuds or b not in ETAT["arbre"].noeuds:
+        raise historique.PlusAnnulable("Un de ces ingrédients n'existe plus : rien n'a été remis.")
+    B().ecrire("INSERT OR IGNORE INTO equivalence (a, b, ajoutee_le) VALUES (?, ?, ?)", a, b, (avant or {}).get("ajoutee_le") or instant_precis())
+
+
+ANNULEURS = {"reglage": _defaire_reglage, "correction": _defaire_correction, "ecartee": _defaire_ecartee,
+             "rattachement": _defaire_rattachement, "suppression": _defaire_suppression,
+             "equivalence-ajout": _defaire_equivalence_ajoutee, "equivalence-retrait": _defaire_equivalence_retiree}
+
+
+# ---------------------------------------------------------------- reprise de l'ancien historique (table `journal`)
+# Sans perte : chaque ancienne ligne entre au Journal commun, NON annulable et jamais purgée. Une clé stable PAR LIGNE (son
+# numéro, sa date, son geste, sa cible et son détail, en empreinte), jamais une marque globale : une base restaurée en arrière
+# (qui réutilise des numéros pour d'autres lignes) ou un Journal refait se rattrape seul au démarrage suivant, sans doublon.
+
+_DEBUTS_ANCIENS = {
+    "import": "Livre importé", "suppression": "Livre mis à la corbeille", "restauration": "Livre sorti de la corbeille",
+    "effacement": "Livre effacé pour de bon", "correction": "Recette corrigée", "rattachement": "Ingrédient rattaché",
+    "ignore": "Recette écartée", "equivalence": "Équivalence ajoutée", "annulation": "Annulation", "reglage": "Réglage modifié",
+    "restauration_reglages": "Réglages restaurés",
+}
+TACHE_REPRISE = "reprise-du-journal"      # tâche à la demande suivie dans maison.TACHES : une ligne refusée se voit dans /health
+_DATE_ISO = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def _dates_communes(texte: str) -> str:
+    """« 2026-11-14 » → « 14 nov. 2026 » (jamais une date machine à l'écran)."""
+    def une(m):
+        try:
+            return historique.date_courte(m.group(0))
+        except ValueError:
+            return m.group(0)
+    return _DATE_ISO.sub(une, texte)
+
+
+def _nom_ingredient(identifiant: str) -> str:
+    n = ETAT.get("arbre") and ETAT["arbre"].noeuds.get(identifiant.strip())
+    return n.nom if n else "un ingrédient"
+
+
+def _fin(phrase: str) -> str:
+    return phrase if phrase.endswith((".", "!", "?")) else phrase + "."
+
+
+def _ligne_ancienne(r: dict) -> dict:
+    """Une ligne de l'ancienne table `journal` {id, le, action, cible, detail, annule} → une ligne du Journal commun : UNE phrase
+    par sorte de geste, des noms (jamais des identifiants), des dates communes ; le nom d'une variable de la stack et le texte
+    d'avant vont dans `detail`, replié. Origine « automatique » pour la purge de nuit et la reprise de la stack."""
+    action = str(r.get("action") or "")
+    cible, texte = (r.get("cible") or "").strip(), (r.get("detail") or "").strip()
+    origine, detail = "ecran", [f"Ancien historique de Comptoir, geste « {action} »" + (" ; déjà annulé à l'époque" if r.get("annule") else "")]
+    if action == "import":
+        phrase = f"Livre « {cible} » importé" + (f" : {texte}" if texte else "")
+    elif action == "suppression":
+        phrase = f"Livre « {cible} » mis à la corbeille" + (f" ({texte})" if texte else "")
+    elif action == "restauration":
+        phrase = f"Livre « {cible} » sorti de la corbeille"
+    elif action == "effacement":
+        phrase = f"Livre « {cible} » effacé pour de bon" + (f" : {texte}" if texte else "")
+        if "corbeille vidée" in texte:
+            origine = "automatique"
+    elif action == "correction":
+        phrase = f"Recette « {cible} » corrigée" + (f" : {texte}" if texte else "")
+    elif action == "ignore":
+        phrase = f"« {cible} » écartée : ce n'est pas une recette"
+    elif action == "rattachement":
+        phrase = f"« {cible} » rattaché" + (f" à {texte.lstrip('→ ').strip()}" if texte else "")
+    elif action == "equivalence":
+        a, _, b = cible.partition(" = ")
+        phrase = f"Équivalence ajoutée : {_nom_ingredient(a)} = {_nom_ingredient(b)}"
+        detail.append(f"Identifiants lus : {cible}")
+    elif action == "annulation":
+        phrase = f"Annulation d'un geste ({_DEBUTS_ANCIENS.get(texte, texte or 'geste')} : {cible})"
+    elif action == "reglage":
+        m = re.match(r"repris de la stack \(([^)]*)\) au premier démarrage\s*:?\s*(.*)", texte)
+        if m:
+            phrase = f"« {cible} » repris de la stack au premier démarrage" + (f" : {m.group(2)}" if m.group(2) else "")
+            detail.append(f"Variable lue : {m.group(1)}")
+            origine = "automatique"
+        else:
+            phrase = f"Réglage modifié : « {cible} »" + (f" ({texte})" if texte else "")
+    elif action == "restauration_reglages":
+        phrase = f"Réglages restaurés depuis la {cible}" + (f" ({texte})" if texte else "")
+    else:
+        phrase = (action.capitalize() or "Ancienne ligne") + (f" : {cible}" if cible else "") + (f" ({texte})" if texte else "")
+    phrase = _fin(_dates_communes(phrase))
+    if texte and len(phrase) > 190:
+        detail.append(texte)
+    return {"phrase": phrase, "le": r["le"], "origine": origine, "service": None, "detail": " ; ".join(detail)}
+
+
+def _cle_reprise(r: dict) -> str:
+    graine = "\x1f".join(str(r.get(k) or "") for k in ("id", "le", "action", "cible", "detail"))
+    return f"comptoir-{r['id']}-{hashlib.sha1(graine.encode()).hexdigest()[:12]}"
+
+
+def _cles_migrees(j) -> set[str]:
+    """Les clés de reprise déjà posées dans journal.db (table `migrations` du module commun)."""
+    try:
+        c = sqlite3.connect(f"file:{j.chemin}?mode=ro", uri=True, timeout=5)
+        try:
+            return {r[0] for r in c.execute("SELECT cle FROM migrations")}
+        finally:
+            c.close()
+    except sqlite3.Error:
+        return set()
+
+
+def _lignes_a_reprendre(base: Base, j) -> list[dict]:
+    deja = _cles_migrees(j)
+    return [r for r in base.lire("SELECT id, le, action, cible, detail, annule FROM journal ORDER BY id")
+            if _cle_reprise(r) not in deja]
+
+
+def _reprendre_lot(j, lot: list[dict]) -> int:
+    """Une ligne à la fois : une date illisible n'arrête pas les autres (la ligne entre sans date, la date d'origine en Détail).
+    Une ligne qui ne passe vraiment pas est comptée dans `ECHECS_REPRISE` (elle sera retentée au prochain démarrage)."""
+    n = 0
+    for r in lot:
+        try:
+            ligne = _ligne_ancienne(r)
+        except Exception as exc:                                   # noqa: BLE001
+            ECHECS_REPRISE.append(f"ligne {r.get('id')} : {maison.message_erreur(exc)}")
+            continue
+        try:
+            n += j.migrer([ligne], _cle_reprise(r))
+        except Exception:                                          # noqa: BLE001 : date illisible, le plus souvent
+            try:
+                sans_date = {**ligne, "le": None, "detail": f"{ligne['detail']} ; date d'origine illisible : {r.get('le')}"}
+                n += j.migrer([sans_date], _cle_reprise(r))
+            except Exception as exc:                               # noqa: BLE001
+                ECHECS_REPRISE.append(f"ligne {r.get('id')} : {maison.message_erreur(exc)}")
+    return n
+
+
+ECHECS_REPRISE: list[str] = []
+
+
+TAILLE_LOT_REPRISE = 200
+
+
+def _reprendre_ancien_historique(base: Base, j) -> int:
+    """La reprise d'un seul tenant (tests, petites bases), suivie comme tâche (/health montre l'erreur). Rend le nombre de
+    lignes reprises."""
+    ECHECS_REPRISE.clear()
+    try:
+        with maison.TACHES.tour(TACHE_REPRISE):
+            n = _reprendre_lot(j, _lignes_a_reprendre(base, j))
+            if ECHECS_REPRISE:
+                raise RuntimeError(f"{len(ECHECS_REPRISE)} ligne(s) de l'ancien historique non reprises : {ECHECS_REPRISE[0]}")
+            return n
+    except Exception as exc:                                       # noqa: BLE001
+        log.warning("reprise de l'ancien historique ratée (%s)", maison.message_erreur(exc))
+        return 0
+
+
+async def _reprendre_en_fond(base: Base, j, lot: int = TAILLE_LOT_REPRISE) -> int:
+    """La même reprise, hors du démarrage : par lots, dans un fil, l'appli répond (/health) pendant ce temps."""
+    repris = 0
+    ECHECS_REPRISE.clear()
+    try:
+        async with maison.TACHES.tour_async(TACHE_REPRISE):
+            restantes = await asyncio.to_thread(_lignes_a_reprendre, base, j)
+            for i in range(0, len(restantes), lot):
+                repris += await asyncio.to_thread(_reprendre_lot, j, restantes[i:i + lot])
+                await asyncio.sleep(0)
+            if ECHECS_REPRISE:
+                raise RuntimeError(f"{len(ECHECS_REPRISE)} ligne(s) de l'ancien historique non reprises : {ECHECS_REPRISE[0]}")
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:                                       # noqa: BLE001
+        log.warning("reprise de l'ancien historique ratée (%s)", maison.message_erreur(exc))
+    return repris
+
+
 # ================================================================ livres
 
 @app.get("/api/livres")
@@ -273,9 +738,46 @@ async def importer(request: Request, nom: str = "livre.epub"):
         return await asyncio.to_thread(_importer, contenu, nom)
 
 
-def _importer(contenu: bytes, nom: str):
+async def _corps_epub(request: Request) -> bytes:
+    morceaux, taille = [], 0
+    async for morceau in request.stream():
+        taille += len(morceau)
+        if taille > TAILLE_MAX:
+            raise HTTPException(413, "Fichier trop gros (200 Mo au plus).")
+        morceaux.append(morceau)
+    contenu = b"".join(morceaux)
+    if not contenu:
+        raise HTTPException(400, "Fichier vide.")
+    return contenu
+
+
+@app.get("/api/livres/{livre_id}/perte")
+def perte_du_reimport(livre_id: int):
+    """Ce que « Réimporter à neuf » fait perdre (livre actif ou à la corbeille), à montrer AVANT l'appui maintenu."""
+    l = B().un("SELECT id, titre FROM livre WHERE id = ?", livre_id)
+    if not l:
+        raise HTTPException(404, "Livre introuvable.")
+    n = lambda sql: B().un(sql, livre_id)["n"]   # noqa: E731
+    return {"titre": l["titre"], "corrections": n("SELECT COUNT(*) n FROM recette WHERE livre_id = ? AND source != 'regles'"),
+            "favoris": n("SELECT COUNT(*) n FROM favori f JOIN recette r ON r.id = f.recette_id WHERE r.livre_id = ?")}
+
+
+@app.post("/api/livres/{livre_id}/reimporter")
+async def reimporter(livre_id: int, request: Request, nom: str = "livre.epub"):
+    """« Réimporter à neuf » en UN geste : le nouvel EPUB est lu d'abord ; seulement s'il est lisible, l'ancienne lecture est
+    effacée et la nouvelle écrite dans une seule transaction. Une relecture ratée ne perd rien."""
+    if not B().un("SELECT 1 x FROM livre WHERE id = ?", livre_id):
+        raise HTTPException(404, "Livre introuvable.")
+    contenu = await _corps_epub(request)
+    async with maison.TACHES.tour_async(TACHE_IMPORT):
+        return await asyncio.to_thread(_importer, contenu, nom, livre_id)
+
+
+def _importer(contenu: bytes, nom: str, remplace: int | None = None):
     empreinte = hashlib.sha256(contenu).hexdigest()
     deja = B().un("SELECT id, titre, supprime_le FROM livre WHERE empreinte = ?", empreinte)
+    if deja and deja["id"] == remplace:
+        deja = None                                          # le même fichier relu à neuf : c'est le but
     if deja and deja["supprime_le"]:
         return JSONResponse({"detail": f"« {deja['titre']} » est dans la corbeille : le restaurer plutôt que de l'importer à nouveau ?",
                              "corbeille": deja["id"]}, status_code=409)
@@ -287,9 +789,14 @@ def _importer(contenu: bytes, nom: str):
         raise HTTPException(422, str(e))
     cfg: Config = ETAT["cfg"]
     fichier = f"{empreinte[:16]}.epub"
+    ancien = B().un("SELECT id, titre, fichier FROM livre WHERE id = ?", remplace) if remplace else None
+    anciennes_photos = [p["id"] for p in B().lire("SELECT id FROM recette WHERE livre_id = ? AND photo = 1", remplace)] if ancien else []
+    perdues = B().un("SELECT COUNT(*) n FROM recette WHERE livre_id = ? AND source != 'regles'", remplace)["n"] if ancien else 0
     (cfg.data / "livres" / fichier).write_bytes(contenu)
     photos: list[tuple[int, str]] = []
     with B().transaction() as cnx:
+        if ancien:
+            cnx.execute("DELETE FROM livre WHERE id = ?", (remplace,))       # recettes, lignes, conseils, favoris, lieux en cascade
         livre_id = cnx.execute("INSERT INTO livre (titre, auteur, fichier, empreinte, a_reperes_page, importe_le) VALUES (?, ?, ?, ?, ?, ?)",
                                (lu.titre, lu.auteur, fichier, empreinte, int(lu.a_reperes_page), maintenant())).lastrowid
         for i, r in enumerate(lu.recettes):
@@ -310,12 +817,23 @@ def _importer(contenu: bytes, nom: str):
         for i, c in enumerate(lu.conseils):
             cnx.execute("INSERT INTO conseil (livre_id, ordre, titre, theme, page_debut, page_fin, contenu) VALUES (?, ?, ?, ?, ?, ?, ?)",
                         (livre_id, i, c.titre, c.theme, c.page_debut, c.page_fin, json.dumps(c.contenu, ensure_ascii=False)))
+    if ancien:                                               # la transaction a réussi : seulement maintenant, les fichiers de l'ancienne lecture
+        for pid in anciennes_photos:
+            (cfg.data / "photos" / f"{pid}.webp").unlink(missing_ok=True)
+        if ancien["fichier"] != fichier:
+            (cfg.data / "livres" / ancien["fichier"]).unlink(missing_ok=True)
     for rid, image in photos:
         if epub.ecrire_photo(lu.images[image], cfg.data / "photos" / f"{rid}.webp"):
             B().ecrire("UPDATE recette SET photo = 1 WHERE id = ?", rid)
     a_verifier = sum(1 for r in lu.recettes if r.confiance < SEUIL_CONFIANCE)
-    B().noter("import", lu.titre, f"{len(lu.recettes)} recettes, dont {a_verifier} à vérifier, {len(lu.conseils)} conseils"
-              + ("" if lu.a_reperes_page else " ; pas de repères de page"))
+    if ancien:
+        _noter("effacement", f"Livre « {ancien['titre']} » relu à neuf : l'ancienne lecture est effacée"
+               + (f", {perdues} correction{'s' if perdues > 1 else ''} perdue{'s' if perdues > 1 else ''}" if perdues else "") + ".",
+               "ecran", service="livres")
+    _noter("import", f"Livre « {lu.titre} » importé : {len(lu.recettes)} recettes"
+           + (f", dont {a_verifier} à vérifier" if a_verifier else "") + f", {len(lu.conseils)} conseils"
+           + ("" if lu.a_reperes_page else " ; pas de repères de page") + ".", "ecran", service="livres",
+           detail=f"Fichier déposé : {nom}")
     return {"id": livre_id, "titre": lu.titre, "recettes": len(lu.recettes), "a_verifier": a_verifier, "conseils": len(lu.conseils),
             "a_reperes_page": lu.a_reperes_page, "nom_fichier": nom}
 
@@ -338,8 +856,10 @@ def supprimer_livre(livre_id: int):
     l = B().un("SELECT id, titre FROM livre WHERE id = ? AND supprime_le IS NULL", livre_id)
     if not l:
         raise HTTPException(404, "Livre introuvable.")
-    B().ecrire("UPDATE livre SET supprime_le = ? WHERE id = ?", maintenant(), livre_id)
-    B().noter("suppression", l["titre"], f"dans la corbeille pour {ETAT['cfg'].corbeille_jours} jours")
+    quand = maintenant()
+    B().ecrire("UPDATE livre SET supprime_le = ? WHERE id = ?", quand, livre_id)
+    _noter("suppression", f"Livre « {l['titre']} » mis à la corbeille pour {ETAT['cfg'].corbeille_jours} jours.", "ecran",
+           service="livres", avant={"livre": livre_id}, apres={"livre": livre_id, "supprime_le": quand}, annulable=True)
     return {"ok": True}
 
 
@@ -360,7 +880,7 @@ def effacer_livre(livre_id: int):
     l = B().un("SELECT id, titre, fichier FROM livre WHERE id = ? AND supprime_le IS NOT NULL", livre_id)
     if not l:
         raise HTTPException(404, "Ce livre n'est pas dans la corbeille.")
-    ETAT["travail"].effacer(l, "effacé à la main depuis la corbeille")
+    ETAT["travail"].effacer(l, "effacé à la main depuis la corbeille", "ecran")
     return {"ok": True}
 
 
@@ -370,8 +890,21 @@ def restaurer_livre(livre_id: int):
     if not l:
         raise HTTPException(404, "Ce livre n'est pas dans la corbeille.")
     B().ecrire("UPDATE livre SET supprime_le = NULL WHERE id = ?", livre_id)
-    B().noter("restauration", l["titre"], "sorti de la corbeille")
+    _noter("restauration", f"Livre « {l['titre']} » sorti de la corbeille.", "ecran", service="livres")
     return {"ok": True}
+
+
+@app.get("/api/livres/{livre_id}/fichier")
+def exporter_livre(livre_id: int):
+    """Le livre EPUB déposé, tel quel (Exporter, sur la fiche « Livres » de Connexion). Une ligne au Journal."""
+    l = B().un("SELECT id, titre, fichier FROM livre WHERE id = ? AND supprime_le IS NULL", livre_id)
+    dossier = (ETAT["cfg"].data / "livres").resolve()
+    chemin = (dossier / Path(l["fichier"]).name).resolve() if l else None
+    if not l or dossier not in chemin.parents or not chemin.is_file():      # jamais hors de livres/, quoi que dise la base
+        raise HTTPException(404, "Livre introuvable.")
+    _noter("export", f"Livre « {l['titre']} » exporté.", "ecran", service="livres")
+    nom = re.sub(r'[\\/:*?"<>|\r\n]+', " ", l["titre"]).strip() or "livre"
+    return FileResponse(chemin, media_type="application/epub+zip", filename=f"{nom}.epub")
 
 
 # ================================================================ recettes
@@ -401,7 +934,7 @@ def recettes():
 
 
 def _recette(recette_id: int) -> dict:
-    r = B().un(f"SELECT r.*, l.titre livre, l.supprime_le FROM recette r JOIN livre l ON l.id = r.livre_id WHERE r.id = ?", recette_id)
+    r = B().un("SELECT r.*, l.titre livre, l.supprime_le FROM recette r JOIN livre l ON l.id = r.livre_id WHERE r.id = ?", recette_id)
     if not r or r["supprime_le"]:
         raise HTTPException(404, "Recette introuvable.")
     return r
@@ -456,8 +989,10 @@ def corriger(recette_id: int, corps: dict = Body(...)):
     if not lignes:
         raise HTTPException(400, "Une recette a au moins un ingrédient.")
     source = "mistral" if corps.get("source") == "mistral" else "main"
-    avant = {"titre": r["titre"], "chapeau": r["chapeau"], "etapes": json.loads(r["etapes"]), "etat": r["etat"], "source": r["source"],
-             "lignes": [l["texte"] for l in B().lire("SELECT texte FROM ligne WHERE recette_id = ? ORDER BY ordre", recette_id)]}
+    avant = {"recette": recette_id, **_etat_recette(recette_id)}
+    ouvertes = {q["id"] for q in B().lire("SELECT id FROM a_traiter WHERE recette_id = ? AND resolu_le IS NULL", recette_id)}
+    avant["fermees"] = sorted(q["id"] for q in B().lire(
+        "SELECT id FROM a_traiter WHERE type = 'recette' AND recette_id = ? AND resolu_le IS NULL", recette_id))
     with B().transaction() as cnx:
         cnx.execute("UPDATE recette SET titre = ?, chapeau = ?, etapes = ?, etat = 'valide', source = ?, modifie_le = ? WHERE id = ?",
                     (titre, str(corps.get("chapeau", r["chapeau"]) or "").strip(), json.dumps(etapes, ensure_ascii=False), source, maintenant(), recette_id))
@@ -467,18 +1002,41 @@ def corriger(recette_id: int, corps: dict = Body(...)):
         if titre != r["titre"]:
             cnx.execute("DELETE FROM lieu_recette WHERE recette_id = ? AND sorte = 'evoque' AND source = 'regle'", (recette_id,))
             _lieux_recette(cnx, recette_id, titre, "")
-    B().noter("correction", titre, "proposée par Mistral, validée" if source == "mistral" else "à la main",
-              json.dumps({"recette": recette_id, **avant}, ensure_ascii=False))
+    creees = sorted(q["id"] for q in B().lire("SELECT id FROM a_traiter WHERE recette_id = ? AND resolu_le IS NULL", recette_id)
+                    if q["id"] not in ouvertes)             # les questions que CETTE correction a posées (ingrédients inconnus, lieux)
+    _noter("correction", f"Recette « {titre} » corrigée" + (" : proposition de Mistral, validée." if source == "mistral" else " à la main."),
+           "ecran", service="mistral" if source == "mistral" else None, avant=avant,
+           apres={"recette": recette_id, **_etat_recette(recette_id), "creees": creees}, annulable=True)
     return recette(recette_id)
 
 
 @app.post("/api/recettes/{recette_id}/ignorer")
 def ignorer(recette_id: int):
+    """« Ce n'est pas une recette » : ferme les questions de CETTE recette (découpage, origine, lieu évoqué). Une question
+    d'ingrédient inconnu est partagée entre les recettes : elle reste ouverte, rattachée à une autre recette qui emploie ce nom,
+    et ne se ferme que si plus aucune recette ne l'emploie. Les numéros touchés sont gardés pour « Annuler »."""
     r = _recette(recette_id)
-    B().ecrire("UPDATE recette SET etat = 'ignore', modifie_le = ? WHERE id = ?", maintenant(), recette_id)
-    B().ecrire("UPDATE a_traiter SET resolu_le = ? WHERE recette_id = ? AND resolu_le IS NULL", maintenant(), recette_id)
-    B().noter("ignore", r["titre"], "ce n'est pas une recette",
-              json.dumps({"recette": recette_id, "etat": r["etat"]}, ensure_ascii=False))
+    fermees, reaffectees = [], []
+    with B().transaction() as cnx:
+        cnx.execute("UPDATE recette SET etat = 'ignore', modifie_le = ? WHERE id = ?", (maintenant(), recette_id))
+        for q in cnx.execute("SELECT id, type, cle FROM a_traiter WHERE recette_id = ? AND resolu_le IS NULL", (recette_id,)).fetchall():
+            if q[1] in ("recette", "origine", "evoque"):
+                cnx.execute("UPDATE a_traiter SET resolu_le = ? WHERE id = ?", (maintenant(), q[0]))
+                fermees.append(q[0])
+            elif q[1] == "ingredient":
+                autre = next((x[0] for x in cnx.execute(
+                    """SELECT li.recette_id, li.nom FROM ligne li JOIN recette re ON re.id = li.recette_id JOIN livre lv ON lv.id = re.livre_id
+                       WHERE li.ingredient IS NULL AND li.recette_id != ? AND re.etat != 'ignore' AND lv.supprime_le IS NULL""", (recette_id,)).fetchall()
+                    if normaliser(x[1]) == q[2]), None)
+                if autre is None:
+                    cnx.execute("UPDATE a_traiter SET resolu_le = ? WHERE id = ?", (maintenant(), q[0]))
+                    fermees.append(q[0])
+                else:
+                    cnx.execute("UPDATE a_traiter SET recette_id = ? WHERE id = ?", (autre, q[0]))
+                    reaffectees.append({"id": q[0], "de": recette_id, "vers": autre})
+    _noter("ecartee", f"« {r['titre']} » écartée : ce n'est pas une recette.", "ecran",
+           avant={"recette": recette_id, "etat": r["etat"], "fermees": fermees, "reaffectees": reaffectees},
+           apres={"recette": recette_id, "etat": "ignore"}, annulable=True)
     return {"ok": True}
 
 
@@ -506,8 +1064,8 @@ def bar():
     presents = {r["ingredient"] for r in B().lire("SELECT ingredient FROM bar")}
     frais = {r["ingredient"] for r in B().lire("SELECT ingredient FROM frais")}
     emplois: dict[str, int] = {}
-    for l in B().lire(f"SELECT g.ingredient, COUNT(DISTINCT g.recette_id) n FROM ligne g JOIN recette r ON r.id = g.recette_id "
-                      f"JOIN livre l ON l.id = r.livre_id WHERE l.supprime_le IS NULL AND r.etat != 'ignore' AND g.ingredient IS NOT NULL GROUP BY g.ingredient"):
+    for l in B().lire("SELECT g.ingredient, COUNT(DISTINCT g.recette_id) n FROM ligne g JOIN recette r ON r.id = g.recette_id "
+                      "JOIN livre l ON l.id = r.livre_id WHERE l.supprime_le IS NULL AND r.etat != 'ignore' AND g.ingredient IS NOT NULL GROUP BY g.ingredient"):
         emplois[l["ingredient"]] = l["n"]
     familles: set[str] = set()
     for i in emplois:
@@ -575,15 +1133,26 @@ def ajouter_equivalence(corps: dict = Body(...)):
     if a == b or a not in ETAT["arbre"].noeuds or b not in ETAT["arbre"].noeuds:
         raise HTTPException(400, "Choisir deux ingrédients différents.")
     a, b = sorted((a, b))
-    B().ecrire("INSERT OR IGNORE INTO equivalence (a, b) VALUES (?, ?)", a, b)
-    B().noter("equivalence", f"{a} = {b}")
+    existait = B().un("SELECT 1 x FROM equivalence WHERE a = ? AND b = ?", a, b)
+    le = instant_precis()
+    B().ecrire("INSERT OR IGNORE INTO equivalence (a, b, ajoutee_le) VALUES (?, ?, ?)", a, b, le)
+    if not existait:
+        arbre = ETAT["arbre"]
+        _noter("equivalence-ajout", f"Équivalence ajoutée : {arbre.noeuds[a].nom} = {arbre.noeuds[b].nom}.", "ecran",
+               avant={"a": a, "b": b}, apres={"a": a, "b": b, "ajoutee_le": le}, annulable=True)
     return equivalences()
 
 
 @app.delete("/api/equivalences/{a}/{b}")
 def retirer_equivalence(a: str, b: str):
     a, b = sorted((a, b))
+    existait = B().un("SELECT ajoutee_le FROM equivalence WHERE a = ? AND b = ?", a, b)
     B().ecrire("DELETE FROM equivalence WHERE a = ? AND b = ?", a, b)
+    if existait:
+        arbre = ETAT["arbre"]
+        nom = lambda i: arbre.noeuds[i].nom if i in arbre.noeuds else "un ingrédient"   # noqa: E731
+        _noter("equivalence-retrait", f"Équivalence retirée : {nom(a)} = {nom(b)}.", "ecran",
+               avant={"a": a, "b": b, "ajoutee_le": existait["ajoutee_le"]}, apres={"a": a, "b": b, "presente": False}, annulable=True)
     return equivalences()
 
 
@@ -601,13 +1170,18 @@ def _elements_a_traiter() -> list[dict]:
 
 
 def _tuiles_de(elements: list[dict]) -> list[dict]:
-    """Une tuile par type de question, avec son nombre : le calcul de l'écran « À traiter »."""
-    return [{"type": t, "nom": nom, "nombre": sum(1 for e in elements if e["type"] == t)} for t, nom in TYPES.items()]
+    """Une tuile par type de question, avec son nombre : le calcul de l'écran « À traiter ». Dernière tuile, seulement si le
+    dossier de données refuse l'écriture (0.11.0) : jamais acceptable."""
+    tuiles = [{"type": t, "nom": nom, "nombre": sum(1 for e in elements if e["type"] == t)} for t, nom in TYPES.items()]
+    if not ETAT.get("donnees_ecriture", True):
+        tuiles.append({"type": ID_TUILE_DONNEES, "nom": "Dossier de données", "nombre": 1})
+    return tuiles
 
 
 def _tuiles_a_traiter() -> list[dict]:
     """Contrat 4 : les mêmes tuiles que l'écran, sous la forme lue par l'Anneau. L'id est celui de l'élément du DOM
-    (`id="recette"`, `id="ingredient"`, `id="origine"`, `id="evoque"`) ; les libellés sont génériques."""
+    (`id="recette"`, `id="ingredient"`, `id="origine"`, `id="evoque"`, et `id="donnees"` si le dossier de données refuse l'écriture) ;
+    les libellés sont génériques."""
     return [{"id": t["type"], "nom": t["nom"], "nombre": t["nombre"]} for t in _tuiles_de(_elements_a_traiter())]
 
 
@@ -654,19 +1228,24 @@ def resoudre(id_: int, corps: dict = Body(...)):
             if parent not in arbre.noeuds or arbre.noeuds[parent].niveau == "variante":
                 raise HTTPException(400, "Choisir une catégorie ou une famille où ranger le nouvel ingrédient.")
             ing = "x-" + normaliser(nom).replace(" ", "-").replace("'", "")[:40]
+            cree = None if B().un("SELECT 1 x FROM ingredient_ajoute WHERE id = ?", ing) else ing      # nouveau : « Annuler » le retire
             niveau = "famille" if arbre.noeuds[parent].niveau == "categorie" else "variante"
             B().ecrire("INSERT OR IGNORE INTO ingredient_ajoute (id, nom, parent, niveau) VALUES (?, ?, ?, ?)", ing, nom, parent, niveau)
         elif ing not in arbre.noeuds:
             raise HTTPException(400, "Choisir un ingrédient.")
+        else:
+            cree = None
         B().ecrire("INSERT OR REPLACE INTO alias (texte, ingredient) VALUES (?, ?)", t["cle"], ing)
         arbre = recharger_arbre()
         # Toutes les lignes qui portent ce nom, dans tous les livres, sont rattachées d'un coup
-        lignes = [l for l in B().lire("SELECT id, nom FROM ligne WHERE ingredient IS NULL") if normaliser(l["nom"]) == t["cle"]]
+        lignes = [l for l in B().lire("SELECT id, nom, facultatif FROM ligne WHERE ingredient IS NULL") if normaliser(l["nom"]) == t["cle"]]
         for l in lignes:
             B().ecrire("UPDATE ligne SET ingredient = ?, facultatif = facultatif OR ? WHERE id = ?", ing, int(arbre.noeuds[ing].garniture), l["id"])
         _resoudre(id_)
-        B().noter("rattachement", d["nom"], f"→ {' › '.join(arbre.chemin(ing))} ({len(lignes)} ligne(s))",
-                  json.dumps({"alias": t["cle"], "lignes": [l["id"] for l in lignes], "a_traiter": id_}, ensure_ascii=False))
+        _noter("rattachement", f"« {d['nom']} » rattaché à {' › '.join(arbre.chemin(ing))} ({len(lignes)} ligne{'s' if len(lignes) > 1 else ''}).",
+               "ecran", avant={"alias": t["cle"], "lignes": [l["id"] for l in lignes], "a_traiter": id_, "cree": cree,
+                               "facultatif": {str(l["id"]): l["facultatif"] for l in lignes}},
+               apres={"alias": t["cle"], "ingredient": ing, "lignes": [l["id"] for l in lignes]}, annulable=True)
         return {"ok": True, "lignes": len(lignes)}
     if t["type"] == "origine":
         lieu = corps.get("lieu")
@@ -713,41 +1292,6 @@ def lieux_connus():
     return sortie
 
 
-# ================================================================ journal et sources
-
-@app.get("/api/journal")
-def journal():
-    return B().lire("SELECT id, le, action, cible, detail, annule, avant IS NOT NULL annulable FROM journal ORDER BY id DESC LIMIT 200")
-
-
-@app.post("/api/journal/{id_}/annuler")
-def annuler(id_: int):
-    j = B().un("SELECT * FROM journal WHERE id = ? AND annule = 0 AND avant IS NOT NULL", id_)
-    if not j:
-        raise HTTPException(404, "Rien à annuler.")
-    avant = json.loads(j["avant"])
-    if j["action"] == "correction":
-        rid = avant["recette"]
-        _recette(rid)
-        with B().transaction() as cnx:
-            cnx.execute("UPDATE recette SET titre = ?, chapeau = ?, etapes = ?, etat = ?, source = ?, modifie_le = ? WHERE id = ?",
-                        (avant["titre"], avant["chapeau"], json.dumps(avant["etapes"], ensure_ascii=False), avant["etat"], avant["source"], maintenant(), rid))
-            _ecrire_lignes(cnx, rid, avant["lignes"])
-    elif j["action"] == "ignore":
-        B().ecrire("UPDATE recette SET etat = ? WHERE id = ?", avant["etat"], avant["recette"])
-    elif j["action"] == "rattachement":
-        B().ecrire("DELETE FROM alias WHERE texte = ?", avant["alias"])
-        for lid in avant["lignes"]:
-            B().ecrire("UPDATE ligne SET ingredient = NULL WHERE id = ?", lid)
-        B().ecrire("UPDATE a_traiter SET resolu_le = NULL WHERE id = ?", avant["a_traiter"])
-        recharger_arbre()
-    else:
-        raise HTTPException(400, "Cette action ne s'annule pas.")
-    B().ecrire("UPDATE journal SET annule = 1 WHERE id = ?", id_)
-    B().noter("annulation", j["cible"], j["action"])
-    return {"ok": True}
-
-
 # ================================================================ conseils du livre
 
 ORDRE_THEMES = ["Techniques", "Glace", "Verres", "Matériel", "Ingrédients", "Autres"]
@@ -778,16 +1322,21 @@ def conseil(conseil_id: int):
             "pages": epub.texte_pages(c), "contenu": json.loads(c["contenu"])}
 
 
-# Textes des deux services, communs à l'ancienne route /api/sources et aux fiches « Connexion » (contrat 3).
+# Textes des fiches « Connexion » (contrat 3). Wikidata et Mistral sont des services ; les livres EPUB sont une SOURCE
+# importée (0.11.0, charte § 9) : une fiche « contenu, date, Importer, Exporter, Supprimer ».
 TEXTES_SOURCES = {
     "wikidata": {"role": "Lit le pays ou le lieu de création des cocktails (lecture seule, une fois par recette).",
                  "lit": "Le nom du cocktail et, s'il existe, son pays ou son lieu d'origine.",
                  "ecrit": "Rien chez Wikidata. Un lieu sûr est posé dans Comptoir ; un doute part dans À traiter.",
-                 "reglage": "Réglages › Recherche d'origine dans Wikidata"},
+                 "reglage": "Sur cette fiche : « Recherche d'origine dans Wikidata »"},
     "mistral": {"role": "Relit une recette mal découpée, seulement sur ton clic ; rien n'est enregistré sans ta validation.",
                 "lit": "Le texte d'une seule recette, celle que tu lui envoies depuis À traiter.",
                 "ecrit": "Rien : sa proposition attend que tu la valides ou la corriges.",
                 "reglage": "COMPTOIR_MISTRAL_CLE"},
+    "livres": {"lit": "Les livres de cocktails que tu déposes en EPUB : le texte de chaque recette, ses pages du livre papier, "
+                      "sa photo. Un livre protégé par DRM ne se lit pas.",
+               "ecrit": "Rien chez un autre service. Les livres restent dans le dossier de données de Comptoir ; en supprimer un "
+                        "le met à la corbeille 30 jours."},
 }
 
 
@@ -795,7 +1344,7 @@ def _essai_wikidata() -> tuple[bool, str]:
     """Lecture courte de Wikidata (siteinfo), rien d'écrit. Une erreur réseau remonte (httpx.HTTPError)."""
     cfg: Config = ETAT["cfg"]
     if not R().get("recherche_web"):
-        return False, "Recherche coupée dans Réglages (recherche d'origine dans Wikidata)."
+        return False, "Recherche coupée : réglage « Recherche d'origine dans Wikidata » de cette fiche."
     client = ETAT.get("client_wikidata") or httpx.Client(timeout=10, headers={"User-Agent": "Comptoir (appli maison)"})
     r = client.get(cfg.wikidata_url, params={"action": "query", "meta": "siteinfo", "format": "json"})
     return r.status_code == 200, "Wikidata répond." if r.status_code == 200 else f"Wikidata a répondu {r.status_code}."
@@ -805,7 +1354,7 @@ def _essai_mistral() -> tuple[bool, str]:
     """Liste des modèles de Mistral (gratuite), rien d'envoyé à relire. Une erreur réseau remonte (httpx.HTTPError)."""
     cfg: Config = ETAT["cfg"]
     if not cfg.mistral_cle:
-        return False, "Aucune clé réglée (COMPTOIR_MISTRAL_CLE)."
+        return False, "Aucune clé réglée."
     client = ETAT.get("client_mistral") or httpx.Client(timeout=10)
     r = client.get(cfg.mistral_url.replace("/chat/completions", "/models"), headers={"Authorization": f"Bearer {cfg.mistral_cle}"})
     if r.status_code in (401, 403):
@@ -813,55 +1362,60 @@ def _essai_mistral() -> tuple[bool, str]:
     return r.status_code == 200, "Mistral répond et accepte la clé." if r.status_code == 200 else f"Mistral a répondu {r.status_code}."
 
 
-@app.get("/api/sources")
-def sources():
-    """Services de Comptoir, ANCIENNE forme de l'écran Connexion (jusqu'à 0.7.0). Depuis 0.8.0, l'écran lit
-    /api/maison/services (contrat 3) : cette route (et POST /api/sources/{nom}/verifier) est gardée en 0.8.0
-    seulement, à retirer en 0.9.0."""
-    cfg: Config = ETAT["cfg"]
-    derniers = {s: B().lire("SELECT le, cible, statut FROM appel_externe WHERE service = ? ORDER BY id DESC LIMIT 5", s) for s in ("wikidata", "mistral")}
-    w, m = TEXTES_SOURCES["wikidata"], TEXTES_SOURCES["mistral"]
-    return [
-        {"id": "wikidata", "nom": "Wikidata", "actif": R().get("recherche_web"), "role": w["role"], "lit": w["lit"],
-         "ecrit": w["ecrit"], "reglage": w["reglage"], "ou": "reglages", "derniers": derniers["wikidata"]},
-        {"id": "mistral", "nom": "Mistral", "actif": bool(cfg.mistral_cle), "role": m["role"], "lit": m["lit"],
-         "ecrit": m["ecrit"], "reglage": m["reglage"], "ou": "stack", "derniers": derniers["mistral"]},
-    ]
-
-
-@app.post("/api/sources/{nom}/verifier")
-def verifier_source(nom: str):
-    """ANCIENNE forme du « Vérifier » (jusqu'à 0.7.0), gardée en 0.8.0 seulement : à retirer en 0.9.0."""
-    essais = {"wikidata": _essai_wikidata, "mistral": _essai_mistral}
-    if nom not in essais:
-        raise HTTPException(404, "Source inconnue.")
-    try:
-        ok, message = essais[nom]()
-    except httpx.HTTPError as e:
-        return {"ok": False, "message": f"Pas de réponse ({e.__class__.__name__})."}
-    return {"ok": ok, "message": message}
-
-
 # ================================================================ fiches « Connexion » (0.8.0, contrat 3, socle 0.11.0)
 # GET /api/maison/services et POST /api/maison/services/{id}/verifier (session ou ANNEAU_CLE) : écran commun
 # $lib/services/Services.svelte, et fiche « État » de l'Anneau. Essais légers, rien d'écrit : Wikidata lit siteinfo,
 # Mistral lit sa liste de modèles (gratuite, aucune recette envoyée). Aucun geste qui écrit : Comptoir n'écrit chez
-# aucun des deux. Les livres EPUB ne sont pas un service : ils sont déposés dans Réglages et rangés dans le dossier
-# de données (<data>/livres).
+# aucun des deux. Les livres EPUB sont une source importée (genre « source », 0.11.0) : jamais « Vérifier » ; ses
+# gestes (Importer, Exporter, Supprimer) sont sur l'écran, sous la fiche.
+
+def _contenu_livres() -> str | None:
+    n = B().un("""SELECT COUNT(*) livres,
+                         COALESCE(SUM((SELECT COUNT(*) FROM recette r WHERE r.livre_id = l.id AND r.etat != 'ignore')), 0) recettes
+                  FROM livre l WHERE l.supprime_le IS NULL""")
+    if not n or not n["livres"]:
+        return None
+    return f"{n['livres']} livre{'s' if n['livres'] > 1 else ''}, {n['recettes']} recette{'s' if n['recettes'] > 1 else ''}."
+
+
+def _importe_livres() -> str | None:
+    r = B().un("SELECT MAX(importe_le) le FROM livre WHERE supprime_le IS NULL")
+    return r["le"] if r and r["le"] else None
+
 
 SERVICES = maison.Services(APPLI)
 SERVICES.ajouter(
     "wikidata", "Wikidata",
     lit=TEXTES_SOURCES["wikidata"]["lit"], ecrit=TEXTES_SOURCES["wikidata"]["ecrit"],
     regle=lambda: bool(R().get("recherche_web")), reglage=TEXTES_SOURCES["wikidata"]["reglage"],
-    essai=_essai_wikidata, guide={"note": TEXTES_SOURCES["wikidata"]["role"]})
+    essai=_essai_wikidata, guide={"note": TEXTES_SOURCES["wikidata"]["role"]},
+    reglages_lien=[("recherche_web", "Recherche d'origine dans Wikidata")])
 SERVICES.ajouter(
     "mistral", "Mistral",
     lit=TEXTES_SOURCES["mistral"]["lit"], ecrit=TEXTES_SOURCES["mistral"]["ecrit"],
     regle=lambda: bool(ETAT["cfg"].mistral_cle), reglage=TEXTES_SOURCES["mistral"]["reglage"],
     essai=_essai_mistral, guide={"note": TEXTES_SOURCES["mistral"]["role"]})
-# Monté APRÈS la garde (plus haut) : le dernier middleware ajouté passe en premier.
+SERVICES.ajouter(
+    "livres", "Livres de cocktails", genre="source",
+    lit=TEXTES_SOURCES["livres"]["lit"], ecrit=TEXTES_SOURCES["livres"]["ecrit"],
+    contenu=lambda: _contenu_livres() if "base" in ETAT else None, importe_le=lambda: _importe_livres() if "base" in ETAT else None)
+# Monté APRÈS la garde : le dernier middleware ajouté passe en premier.
 maison.monter_services(app, SERVICES, lambda r: "sessions" in ETAT and ETAT["sessions"].connecte(r.cookies))
+
+
+@app.middleware("http")
+async def _meme_origine_des_fiches(request: Request, appel):
+    """« Vérifier » d'une fiche (POST /api/maison/services/{id}/verifier) passe par la route du socle, montée avant la garde :
+    le contrôle de même origine est refait ici (relecture d'Ultron sur Gazette 0.37.0). L'Anneau appelle depuis son serveur,
+    sans en-tête de navigateur : rien à refuser."""
+    if request.method not in ("GET", "HEAD", "OPTIONS") and request.url.path.startswith(maison.CHEMIN_SERVICES + "/"):
+        try:
+            _origine_permise(request)
+        except HTTPException as exc:
+            return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
+    return await appel(request)
+
+
 # Contrat 4 (socle 0.12.0) : « À traiter » lu par l'Anneau, sur GET /api/maison/a-traiter (session ou ANNEAU_CLE).
 A_TRAITER = maison.monter_a_traiter(app, _tuiles_a_traiter,
                                     lambda r: "sessions" in ETAT and ETAT["sessions"].connecte(r.cookies),
@@ -871,14 +1425,16 @@ A_TRAITER = maison.monter_a_traiter(app, _tuiles_a_traiter,
 @app.middleware("http")
 async def oublier_a_traiter(request: Request, appel):
     """Après tout geste d'écriture de l'écran (réponse à une question, import, suppression, correction d'une recette,
-    annulation au journal…), l'Anneau doit voir le nouveau nombre tout de suite, pas jusqu'à une minute plus tard."""
+    annulation au Journal…), l'Anneau doit voir le nouveau nombre tout de suite, pas jusqu'à une minute plus tard."""
     reponse = await appel(request)
-    if request.method in ("POST", "PUT", "DELETE", "PATCH") and request.url.path.startswith("/api/"):
+    if request.method in ("POST", "PUT", "DELETE", "PATCH") and request.url.path.startswith("/api/") and reponse.status_code < 400:
         A_TRAITER.oublier()
     return reponse
 
 
 # ================================================================ réglages d'usage, sauvegarde et restauration (contrat 1)
+# Réglages internes de l'appli : les changer ou les restaurer est permis comme tout réglage (charte § 8). Un seul aujourd'hui,
+# « recherche_web », qui se règle sur la fiche Wikidata de Connexion (c'est un réglage de ce lien : sa clé ne change pas).
 
 NOMS_REGLAGES = {"recherche_web": "Recherche d'origine dans Wikidata"}
 JOUR = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -890,28 +1446,29 @@ def _texte(v) -> str:
 
 @app.get("/api/reglages")
 def lire_reglages():
-    return R().tout()
+    # Aucun réglage secret (REGLAGES_SECRETS est vide : la clé Mistral vit dans la stack) ; `noms` : la table des libellés,
+    # la même que celle du Journal
+    return {"reglages": R().vue(), "noms": NOMS_REGLAGES}
 
 
 @app.put("/api/reglages")
-def changer_reglages(corps: dict = Body(...)):
+def changer_reglages(corps=Body(...)):
     if not isinstance(corps, dict) or not corps:
         raise HTTPException(400, "Rien à changer.")
     inconnus = [k for k in corps if k not in REGLAGES]
     if inconnus:
-        raise HTTPException(400, f"Réglage inconnu : {', '.join(inconnus)}.")
+        raise HTTPException(400, "Réglage inconnu.")
     for k, v in corps.items():
         if isinstance(REGLAGES[k], bool) and not isinstance(v, bool):
-            raise HTTPException(400, f"« {NOMS_REGLAGES.get(k, k)} » : oui ou non attendu (true ou false).")
-    avant = R().tout()
+            return JSONResponse({"detail": f"« {NOMS_REGLAGES.get(k, 'Ce réglage')} » : oui ou non attendu.", "champ": k}, status_code=400)
     try:
-        apres = R().changer(corps)
+        avant, apres = R().changer_avec_avant(corps)
+    except maison.ValeurRefusee as exc:
+        return JSONResponse({"detail": f"Valeur refusée : {exc}.", "champ": exc.champ}, status_code=400)
     except (TypeError, ValueError) as e:
         raise HTTPException(400, f"Valeur refusée : {e}.")
-    for k in corps:
-        if avant.get(k) != apres.get(k):
-            B().noter("reglage", NOMS_REGLAGES.get(k, k), f"{_texte(avant.get(k))} → {_texte(apres.get(k))}")
-    return apres
+    _noter_reglages(avant, apres)
+    return {"reglages": R().vue()}
 
 
 @app.get("/externe/sauvegarde")
@@ -923,7 +1480,7 @@ def externe_sauvegarde(request: Request):
         raise HTTPException(404, "Not Found")
     if not maison.jeton_valide(maison.jeton_propose(request.headers), acceptes):
         raise HTTPException(401, "Jeton refusé.")
-    return maison.sauvegarde(APPLI, __version__, R().tout(), exclus=EXCLUS_SAUVEGARDE)
+    return maison.sauvegarde(APPLI, __version__, R().publics(), exclus=EXCLUS_SAUVEGARDE)
 
 
 def _demander_anneau(le: str = "") -> dict:
@@ -960,27 +1517,36 @@ def apercu_restaurer(le: str = ""):
         dates = _demander_anneau().get("dates") or []
         return {"dates": [str(d) for d in dates]}
     s = _sauvegarde_du(le)
-    diffs = maison.differences(R().tout(), s["reglages"], EXCLUS_SAUVEGARDE)
+    diffs = maison.differences(R().publics(), s["reglages"], EXCLUS_SAUVEGARDE)
     for d in diffs:
-        d["nom"] = NOMS_REGLAGES.get(d["cle"], d["cle"])
+        d["nom"] = _libelle_reglage(d["cle"])
     return {"le": s.get("le", le), "version": s.get("version", ""), "differences": diffs}
 
 
 @app.post("/api/restaurer")
 def restaurer_reglages(corps: dict = Body(...)):
-    """Applique les réglages d'une sauvegarde (réglages seulement, jamais les livres ni le bar). Permis en lecture seule."""
+    """Applique les réglages d'une sauvegarde (réglages seulement, jamais les livres ni le bar). Une ligne au Journal."""
     le = str((corps or {}).get("le", ""))
     s = _sauvegarde_du(le)
-    diffs = maison.differences(R().tout(), s["reglages"], EXCLUS_SAUVEGARDE)
-    if not diffs:
-        return {"reglages": R().tout(), "changes": 0}
-    try:
-        apres = R().changer({d["cle"]: d["sauve"] for d in diffs})
-    except (TypeError, ValueError) as e:
-        raise HTTPException(400, f"Sauvegarde illisible : {e}.")
-    B().noter("restauration_reglages", f"sauvegarde du {le}",
-              " ; ".join(f"{NOMS_REGLAGES.get(d['cle'], d['cle'])} : {_texte(d['actuel'])} → {_texte(d['sauve'])}" for d in diffs))
-    return {"reglages": apres, "changes": len(diffs)}
+    avant: dict = {}                           # valeurs d'avant, prises sous le verrou à chaque changement
+    appliques, ignores = [], []
+    for d in maison.differences(R().publics(), s["reglages"], EXCLUS_SAUVEGARDE):
+        try:
+            d_avant, _ = R().changer_avec_avant({d["cle"]: d["sauve"]})
+            avant.setdefault(d["cle"], d_avant[d["cle"]])
+            appliques.append(d["cle"])
+        except (TypeError, ValueError):
+            ignores.append(d["cle"])          # valeur d'une ancienne version qui n'a plus le bon type
+    if appliques:
+        apres_tout = R().tout()
+        _noter_reglages(avant, {k: apres_tout[k] for k in appliques},
+                        f"Réglages restaurés depuis la sauvegarde du {historique.date_courte(le)}")
+    return {"le": le, "appliques": appliques, "ignores": ignores, "reglages": R().vue()}
+
+
+# ================================================================ journal commun (routes)
+# AVANT la route qui sert l'interface (adresse fourre-tout), APRÈS la garde.
+historique.monter(app, lambda r: "sessions" in ETAT and ETAT["sessions"].connecte(r.cookies), exiger_ecriture)
 
 
 # ================================================================ interface

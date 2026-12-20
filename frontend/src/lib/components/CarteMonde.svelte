@@ -1,6 +1,6 @@
 <script>
   // Carte du monde embarquée (world-atlas, 110 m) : rien n'est demandé à Internet.
-  // Les pays qui ont des cocktails prennent la couleur de l'appli ; villes et régions sont des points.
+  // Les pays qui ont des cocktails prennent la couleur de l'appli (prune) ; villes et régions sont des points.
   // Zoom : molette et glisser sur PC, pincer et glisser au doigt, double-clic, boutons + / − / Recentrer.
   // Les noms des pays qui ont des cocktails apparaissent à partir du zoom ×2 ; choisir un lieu dans la liste
   // centre la carte sur lui. Traits et points gardent la même épaisseur à tous les zooms.
@@ -14,6 +14,7 @@
   import Minus from '@lucide/svelte/icons/minus'
   import Maximize from '@lucide/svelte/icons/maximize-2'
   import monde from 'world-atlas/countries-110m.json'
+  import { Button } from '$lib/components/ui/button/index.js'
   import { vues } from '$lib/donnees.svelte.js'
 
   let { lieux = [], sorte = 'les-deux', choisi = null, onchoisir } = $props()
@@ -46,9 +47,14 @@
   }
 
   function aller(transform, duree = 450) {
-    select(svg).transition().duration(matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : duree).call(comportement.transform, transform)
+    select(svg).transition().duration(reduit() ? 0 : duree).call(comportement.transform, transform)
   }
-  const zoomer = (facteur) => select(svg).transition().duration(250).call(comportement.scaleBy, facteur)
+  const reduit = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+  const zoomer = (facteur) => select(svg).transition().duration(reduit() ? 0 : 250).call(comportement.scaleBy, facteur)
+  // Entrée ou Espace choisit le lieu (Espace ne fait pas défiler la page)
+  function touche(e, id) {
+    if (id && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onchoisir?.(id) }
+  }
   const recentrer = () => aller(zoomIdentity)
 
   function centrerSur(id) {
@@ -96,7 +102,7 @@
 
 <div class="relative overflow-hidden rounded-xl">
   <svg bind:this={svg} viewBox={`0 0 ${L} ${H}`} class="block w-full cursor-grab touch-none select-none active:cursor-grabbing"
-       role="img" aria-label="Carte du monde des cocktails (zoom à la molette, en pinçant, ou avec les boutons)">
+       role="group" aria-label="Carte du monde des cocktails (zoom à la molette, en pinçant, ou avec les boutons)">
     <g transform={`translate(${t.x},${t.y}) scale(${t.k})`}>
       <path d={chemin({ type: 'Sphere' })} fill="var(--card)" />
       {#each pays as p, i (i)}
@@ -107,7 +113,7 @@
               class={l ? 'cursor-pointer' : ''}
               stroke-opacity={l && choisi === l.id ? 1 : 0.8}
               role={l ? 'button' : undefined} tabindex={l ? 0 : undefined} aria-label={l ? `${l.nom} : ${compte(l)}` : undefined}
-              onclick={() => l && onchoisir?.(l.id)} onkeydown={(e) => l && e.key === 'Enter' && onchoisir?.(l.id)}>
+              onclick={() => l && onchoisir?.(l.id)} onkeydown={(e) => touche(e, l && l.id)}>
           {#if l}<title>{l.nom} : {compte(l)}</title>{/if}
         </path>
       {/each}
@@ -123,7 +129,7 @@
         <circle cx={x} cy={y} r={(3 + Math.min(6, compte(l))) / Math.sqrt(t.k)} fill="var(--app)" stroke="var(--background)"
                 stroke-width="1.5" vector-effect="non-scaling-stroke"
                 class="cursor-pointer" role="button" tabindex="0" aria-label={`${l.nom} : ${compte(l)}`}
-                onclick={() => onchoisir?.(l.id)} onkeydown={(e) => e.key === 'Enter' && onchoisir?.(l.id)}>
+                onclick={() => onchoisir?.(l.id)} onkeydown={(e) => touche(e, l.id)}>
           <title>{l.nom} : {compte(l)}</title>
         </circle>
         {#if t.k >= 4}
@@ -136,8 +142,8 @@
   </svg>
 
   <div class="absolute right-2 bottom-2 flex flex-col overflow-hidden rounded-lg border bg-card/90 backdrop-blur" role="group" aria-label="Zoom de la carte">
-    <button type="button" class="grid size-8 place-items-center sm:size-10 hover:bg-secondary disabled:opacity-40" aria-label="Zoomer" disabled={t.k >= ZOOM_MAX} onclick={() => zoomer(1.8)}><Plus class="size-4" /></button>
-    <button type="button" class="grid size-8 place-items-center sm:size-10 border-t hover:bg-secondary disabled:opacity-40" aria-label="Dézoomer" disabled={t.k <= 1} onclick={() => zoomer(1 / 1.8)}><Minus class="size-4" /></button>
-    <button type="button" class="grid size-8 place-items-center sm:size-10 border-t hover:bg-secondary disabled:opacity-40" aria-label="Recentrer la carte" disabled={t.k <= 1} onclick={recentrer}><Maximize class="size-4" /></button>
+    <Button variant="ghost" size="icon" class="size-10 rounded-none border-0" aria-label="Zoomer" disabled={t.k >= ZOOM_MAX} onclick={() => zoomer(1.8)}><Plus aria-hidden="true" /></Button>
+    <Button variant="ghost" size="icon" class="size-10 rounded-none border-0 border-t" aria-label="Dézoomer" disabled={t.k <= 1} onclick={() => zoomer(1 / 1.8)}><Minus aria-hidden="true" /></Button>
+    <Button variant="ghost" size="icon" class="size-10 rounded-none border-0 border-t" aria-label="Recentrer la carte" disabled={t.k <= 1} onclick={recentrer}><Maximize aria-hidden="true" /></Button>
   </div>
 </div>

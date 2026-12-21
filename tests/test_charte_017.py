@@ -88,7 +88,7 @@ def test_essai_ecriture_reel(tmp_path):
 
 def test_changelog_lu_et_copie_dans_l_image(client):
     r = client.get("/api/changelog").json()
-    assert r["version"] == main.__version__ == "0.11.1" and r["versions"][0]["version"] == "0.11.1"
+    assert r["version"] == main.__version__ == "0.11.2" and r["versions"][0]["version"] == "0.11.2"
     assert "Jamais essayé sur la vraie installation" in r["versions"][0]["texte"]
     assert "COPY CHANGELOG.md ./CHANGELOG.md" in (RACINE / "Dockerfile").read_text()
 

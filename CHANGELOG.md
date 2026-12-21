@@ -1,5 +1,11 @@
 # Journal des versions
 
+## 0.11.2 — 21 décembre 2026 (Wikidata : en-tête User-Agent)
+- **Remarque du propriétaire** (21/12/2026) : la fiche Wikidata affichait « Ne répond pas — Wikidata a répondu 403 ».
+- Wikimedia refuse les requêtes sans nom d'outil, version et contact : toutes les requêtes Wikidata envoient maintenant `Comptoir/<version> (adresse du dépôt ; appli maison auto-hebergee) httpx/<version>`.
+- Corrige aussi la recherche d'origine des cocktails : son ancien en-tête contenait un accent, que httpx refuse avant tout envoi ; l'erreur était rattrapée sans bruit par la tâche de fond.
+- Jamais essayé sur la vraie installation (réponse réelle de Wikidata depuis le NAS ; depuis l'atelier, Wikidata répond 429 quel que soit l'en-tête).
+
 ## 0.11.1 — 21 décembre 2026 (boutons à bascule, socle 0.17.9)
 - **Remarque du propriétaire** (21/12/2026) : les filtres qu'on active et désactive ne se distinguaient pas assez. Règle commune du socle 0.17.9 : **choisi** = fond plein prune (`#974e89`), texte et icône sombres ; **pas choisi** = fond sombre, pourtour, texte et icône prune. Vaut pour « Favoris » et « Sans alcool » (Au bar, Cocktails), les thèmes de Conseils, « frais » de Mon bar, « Verres / Litres » des portions, l'étoile de la fiche et les filtres du Journal.
 - `button.svelte` recopié du socle 0.17.9 (apporte aussi `pourquoi`, 0.17.7). Retirés les styles de sélection propres à Comptoir qui contredisaient la règle (`aria-pressed:bg-secondary`, anneau, bordure retirée des portions). Les lignes de la liste « Par lieu » (choix d'un lieu) gardent leur fond doux : `data-selection="propre"`. « Tous les spiritueux » (liste déroulante) et « Par lieu » (lien) ne sont pas des bascules : inchangés.

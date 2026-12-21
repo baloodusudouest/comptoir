@@ -124,3 +124,13 @@ def test_pas_relie_recherche_coupee_et_sans_cle(tmp_path, faux):
         assert faux["wikidata"].demandes == [] and faux["mistral"].demandes == []    # rien n'est essayé
         c.put("/api/reglages", json={"recherche_web": True})                      # le réglage suit tout de suite
         assert c.get("/api/maison/services").json()["services"][0]["etat"] == "relie"
+
+
+def test_wikidata_recoit_un_user_agent_identifiable(client, faux):
+    """0.11.2 : Wikimedia répond 403 sans nom, version et contact ; l'en-tête doit être en ASCII (httpx)."""
+    from app import __version__, lieux
+    assert client.post("/api/maison/services/wikidata/verifier").json()["etat"] == "repond"
+    lieux.chercher_origine("Mojito", main.ETAT["lieux"], main.ETAT["cfg"].wikidata_url, main.ETAT["client_wikidata"])
+    agents = [d.headers["user-agent"] for d in faux["wikidata"].demandes]
+    assert len(agents) >= 2 and all(a == lieux.AGENT for a in agents)
+    assert lieux.AGENT.isascii() and lieux.AGENT.startswith(f"Comptoir/{__version__} (https://github.com/")

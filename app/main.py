@@ -37,7 +37,7 @@ from .base import Base, instant_precis, maintenant
 from .calcul import Bar, calculer, manquants
 from .config import APPLI, EXCLUS_SAUVEGARDE, REGLAGES, REGLAGES_SECRETS, REPRISES, Config, charger
 from .ingredients import Arbre, lire_ligne, normaliser, rapprocher
-from .lieux import Lieux
+from .lieux import ENTETES as ENTETES_WIKIDATA, Lieux
 from .travail import Travail
 
 log = logging.getLogger("comptoir")
@@ -1345,8 +1345,8 @@ def _essai_wikidata() -> tuple[bool, str]:
     cfg: Config = ETAT["cfg"]
     if not R().get("recherche_web"):
         return False, "Recherche coupée : réglage « Recherche d'origine dans Wikidata » de cette fiche."
-    client = ETAT.get("client_wikidata") or httpx.Client(timeout=10, headers={"User-Agent": "Comptoir (appli maison)"})
-    r = client.get(cfg.wikidata_url, params={"action": "query", "meta": "siteinfo", "format": "json"})
+    client = ETAT.get("client_wikidata") or httpx.Client(timeout=10)
+    r = client.get(cfg.wikidata_url, params={"action": "query", "meta": "siteinfo", "format": "json"}, headers=ENTETES_WIKIDATA)
     return r.status_code == 200, "Wikidata répond." if r.status_code == 200 else f"Wikidata a répondu {r.status_code}."
 
 

@@ -2,6 +2,8 @@
 
 À lire en premier ; mis à jour dans le même commit que le code.
 
+> **0.11.1 (21/12/2026)** : boutons à bascule du socle 0.17.9 (choisi = fond plein prune, pas choisi = pourtour prune) ; `button.svelte` recopié ; lignes « Par lieu » en `data-selection="propre"`. Jamais essayé sur la vraie installation.
+>
 > **0.11.0 (20/12/2026)** : charte commune 0.17 (socle 0.17.3) : rail, À traiter, Réglages par blocs, Connexion avec la fiche « Livres », Journal commun (`app/journal.py`, signé), prune `#974e89`. Écran principal : Au bar. Routes ajoutées : `GET /api/livres/{id}/perte`, `POST /api/livres/{id}/reimporter`. Tâche `reprise-du-journal`. 208 tests. Détail dans `CHANGELOG.md`. Jamais essayé sur la vraie installation (voir la liste du changelog).
 
 > **0.8.4 (12 décembre 2026)** : garde du socle 0.12.5, une adresse `/api`, `/ha`, `/externe` inconnue répond 404 (audit « 20 signes »). Jamais essayé sur la vraie installation.

@@ -72,7 +72,7 @@
       </span>
     </Button>
     {#if i.frais_propose && !i.toujours_la}
-      <Button variant="outline" size="sm" class="shrink-0 rounded-full aria-pressed:bg-secondary aria-pressed:ring-1 aria-pressed:ring-primary" aria-pressed={i.frais} onclick={() => basculerFrais(i)} title="À racheter souvent">frais</Button>
+      <Button variant="outline" size="sm" class="shrink-0 rounded-full" aria-pressed={i.frais} onclick={() => basculerFrais(i)} title="À racheter souvent">frais</Button>
     {/if}
   </li>
 {/snippet}

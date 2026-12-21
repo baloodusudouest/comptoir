@@ -93,7 +93,7 @@
       </label>
       <div class="flex flex-wrap gap-1.5" role="group" aria-label="Thèmes">
         {#each ['', ...donnees.themes] as t}
-          <Button variant="outline" class="rounded-full aria-pressed:bg-secondary aria-pressed:ring-1 aria-pressed:ring-primary" aria-pressed={theme === t} onclick={() => (theme = t)}>
+          <Button variant="outline" class="rounded-full" aria-pressed={theme === t} onclick={() => (theme = t)}>
             {t || 'Tous'}
           </Button>
         {/each}

@@ -1,5 +1,11 @@
 # Journal des versions
 
+## 0.11.1 — 21 décembre 2026 (boutons à bascule, socle 0.17.9)
+- **Remarque du propriétaire** (21/12/2026) : les filtres qu'on active et désactive ne se distinguaient pas assez. Règle commune du socle 0.17.9 : **choisi** = fond plein prune (`#974e89`), texte et icône sombres ; **pas choisi** = fond sombre, pourtour, texte et icône prune. Vaut pour « Favoris » et « Sans alcool » (Au bar, Cocktails), les thèmes de Conseils, « frais » de Mon bar, « Verres / Litres » des portions, l'étoile de la fiche et les filtres du Journal.
+- `button.svelte` recopié du socle 0.17.9 (apporte aussi `pourquoi`, 0.17.7). Retirés les styles de sélection propres à Comptoir qui contredisaient la règle (`aria-pressed:bg-secondary`, anneau, bordure retirée des portions). Les lignes de la liste « Par lieu » (choix d'un lieu) gardent leur fond doux : `data-selection="propre"`. « Tous les spiritueux » (liste déroulante) et « Par lieu » (lien) ne sont pas des bascules : inchangés.
+- Test d'écran PC et iPhone : couleurs calculées des deux états, contraste ≥ 4,5:1, inversion au clic.
+- Jamais essayé sur la vraie installation (rendu sur un vrai iPhone ou Safari, avec les vrais livres).
+
 ## 0.11.0 — 20 décembre 2026 (charte commune 0.17, socle 0.17.3)
 Interface
 - Menu commun : l'icône et le nom de l'appli en haut du rail, « À traiter » en premier (avec son nombre, le même que lit l'Anneau), puis Au bar, Cocktails, Mon bar, « Connexion » et « Réglages » en dernier ; la version en bas du rail ouvre les nouveautés (sur iPhone : en bas de Réglages). Comptoir s'ouvre sur Au bar.

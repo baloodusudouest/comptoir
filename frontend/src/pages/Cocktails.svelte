@@ -81,7 +81,7 @@
         <option value="presque">Il manque 1 ou 2</option>
       </select>
     </label>
-    <Button variant="outline" class="rounded-full aria-pressed:bg-secondary aria-pressed:text-foreground aria-pressed:ring-1 aria-pressed:ring-primary" aria-pressed={favoris} onclick={() => (favoris = !favoris)}>
+    <Button variant="outline" class="rounded-full" aria-pressed={favoris} onclick={() => (favoris = !favoris)}>
       <Star class="size-4" aria-hidden="true" /> Favoris
     </Button>
   </div>
@@ -117,7 +117,7 @@
         {:else}
           <ul aria-label="Lieux" class="divide-y rounded-2xl border bg-card">
             {#snippet ligne(l, retrait)}
-              <Button variant="ghost" onclick={() => choisir(l.id)} aria-pressed={choisi === l.id}
+              <Button variant="ghost" onclick={() => choisir(l.id)} aria-pressed={choisi === l.id} data-selection="propre"
                       class="w-full justify-between gap-3 rounded-none border-0 pr-4 text-left font-normal aria-pressed:bg-secondary aria-pressed:text-app-texte"
                       style={`padding-left: ${1 + retrait * 1.25}rem`}>
                 <span class={retrait ? 'text-secondaire' : 'font-medium'}>{l.nom}</span>

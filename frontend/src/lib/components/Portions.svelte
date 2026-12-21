@@ -43,7 +43,7 @@
     <div class="flex rounded-full border p-0.5 text-secondaire" role="group" aria-label="Préparer en">
       {#each [['verres', 'Verres'], ['litres', 'Litres']] as [m, nom]}
         <Button variant="ghost" size="sm" aria-pressed={mode === m} onclick={() => (mode = m)}
-                class="rounded-full border-0 text-muted-foreground aria-pressed:bg-secondary aria-pressed:text-foreground">{nom}</Button>
+                class="rounded-full">{nom}</Button>
       {/each}
     </div>
   {/if}

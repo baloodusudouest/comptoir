@@ -509,7 +509,7 @@ def test_un_seul_bouton_plein_par_bloc_et_hauteur_commune(navigateur, adresse, t
         const BLOC = 'section, [data-bloc]'                       // un bloc : une section, ou une carte marquée data-bloc
         for (const bloc of document.querySelectorAll(BLOC)) {
           const n = [...bloc.querySelectorAll('[data-slot=button]')].filter((b) =>
-            b.closest(BLOC) === bloc && getComputedStyle(b).backgroundColor === primaire).length
+            b.closest(BLOC) === bloc && !b.hasAttribute('aria-pressed') && getComputedStyle(b).backgroundColor === primaire).length   // 0.17.9 : un bouton à bascule choisi est un état, pas un geste
           if (n > 1) sortie.push((bloc.getAttribute('aria-label') || bloc.querySelector('h2')?.textContent || '?') + ' : ' + n)
         }
         return sortie
@@ -553,5 +553,64 @@ def test_couleur_prune_et_contrastes(navigateur, adresse):
     assert rapport(couleurs["app"], couleurs["carte"]) >= 3                          # fonds pleins et pourtours : 3,04:1
     assert rapport(couleurs["texte"], couleurs["carte"]) >= 4.5
     assert rapport(couleurs["contraste"], couleurs["app"]) >= 4.5
+    assert erreurs == []
+    page.close()
+
+
+# ---------------------------------------------------------------- 0.11.1 : boutons à bascule (socle 0.17.9)
+
+_RVB = """(couleur) => { const c = document.createElement('canvas'); c.width = c.height = 1
+    const x = c.getContext('2d', {colorSpace: 'srgb'}); x.clearRect(0, 0, 1, 1); x.fillStyle = couleur; x.fillRect(0, 0, 1, 1)
+    return [...x.getImageData(0, 0, 1, 1).data] }"""
+
+
+def _lum(c):
+    def f(v):
+        v /= 255
+        return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+    return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2])
+
+
+def _contraste(a, b):
+    la, lb = sorted((_lum(a), _lum(b)), reverse=True)
+    return (la + 0.05) / (lb + 0.05)
+
+
+@pytest.mark.parametrize("taille", TAILLES)
+def test_filtres_a_bascule_prune(navigateur, adresse, taille):
+    page, erreurs = ouvrir(navigateur, adresse, taille)
+    page.mouse.move(0, 0)
+    rvb = lambda c: page.evaluate(_RVB, c)
+    css = """(b) => { const s = getComputedStyle(b); const r = getComputedStyle(document.documentElement)
+        return {fond: s.backgroundColor, texte: s.color, bord: s.borderTopColor, app: r.getPropertyValue('--app'),
+                appTexte: r.getPropertyValue('--app-texte'), contraste: r.getPropertyValue('--app-contraste')} }"""
+    favoris = page.get_by_role("button", name="Favoris", exact=True)
+    alcool = page.get_by_role("button", name="Sans alcool", exact=True)
+    favoris.wait_for()
+    assert favoris.get_attribute("aria-pressed") == "false" and alcool.get_attribute("aria-pressed") == "false"
+    p = page.evaluate(css, favoris.element_handle())
+    app = rvb(p["app"])
+    assert app[:3] == [0x97, 0x4e, 0x89]                                     # prune #974e89
+    assert rvb(p["fond"])[3] == 0 and rvb(p["bord"]) == app and rvb(p["texte"]) == rvb(p["appTexte"])
+    assert _contraste(rvb(p["texte"]), rvb("#1f1c19")) >= 4.5
+    alcool.click()
+    page.mouse.move(0, 0)
+    page.wait_for_timeout(500)
+    assert alcool.get_attribute("aria-pressed") == "true"
+    c = page.evaluate(css, alcool.element_handle())
+    assert rvb(c["fond"]) == app and rvb(c["bord"]) == app and rvb(c["texte"]) == rvb(c["contraste"])
+    assert _contraste(rvb(c["texte"]), rvb(c["fond"])) >= 4.5
+    # la liste déroulante des spiritueux n'est pas une bascule ; « Par lieu » est un lien, sans aria-pressed
+    assert page.locator("select").first.get_attribute("aria-pressed") is None
+    assert page.get_by_role("link", name="Par lieu").get_attribute("aria-pressed") is None
+    # les pastilles des Cocktails (Favoris) suivent la même règle
+    page.goto(adresse + "/#/cocktails")
+    fav = page.get_by_role("button", name="Favoris", exact=True)
+    fav.wait_for()
+    fav.click()
+    page.mouse.move(0, 0)
+    page.wait_for_timeout(500)
+    assert rvb(page.evaluate(css, fav.element_handle())["fond"]) == app
+    sans_debordement(page)
     assert erreurs == []
     page.close()

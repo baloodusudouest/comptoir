@@ -66,7 +66,7 @@
       <div class="flex items-start justify-between gap-4">
         <h1 class="carte-nom text-grand md:text-titre">{r.titre}</h1>
         <Button variant="outline" size="icon" class="shrink-0 rounded-full" onclick={basculerFavori} aria-pressed={r.favori} aria-label={r.favori ? 'Retirer des favoris' : 'Ajouter aux favoris'}>
-          <Star class={`size-5 ${r.favori ? 'fill-app-texte text-app-texte' : ''}`} aria-hidden="true" />
+          <Star class={`size-5 ${r.favori ? 'fill-current' : ''}`} aria-hidden="true" />
         </Button>
       </div>
       <p class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground">

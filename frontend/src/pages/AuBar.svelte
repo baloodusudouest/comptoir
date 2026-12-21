@@ -63,11 +63,11 @@
 </header>
 
 <div class="mb-8 flex flex-wrap gap-2" role="group" aria-label="Filtres">
-  <!-- Filtres à bascule : bouton commun au pourtour prune ; « enfoncé » = fond doux, jamais un fond plein (un seul bouton plein par bloc) -->
-  <Button variant="outline" class="rounded-full aria-pressed:bg-secondary aria-pressed:text-foreground aria-pressed:ring-1 aria-pressed:ring-primary" aria-pressed={favoris} onclick={() => (favoris = !favoris)}>
+  <!-- Filtres à bascule : règle commune du bouton (socle 0.17.9) ; choisi = fond plein prune, pas choisi = pourtour et texte prune -->
+  <Button variant="outline" class="rounded-full" aria-pressed={favoris} onclick={() => (favoris = !favoris)}>
     <Star class="size-4" aria-hidden="true" /> Favoris
   </Button>
-  <Button variant="outline" class="rounded-full aria-pressed:bg-secondary aria-pressed:text-foreground aria-pressed:ring-1 aria-pressed:ring-primary" aria-pressed={sansAlcool} onclick={() => (sansAlcool = !sansAlcool)}>
+  <Button variant="outline" class="rounded-full" aria-pressed={sansAlcool} onclick={() => (sansAlcool = !sansAlcool)}>
     <Leaf class="size-4" aria-hidden="true" /> Sans alcool
   </Button>
   {#if etat.bases.length}

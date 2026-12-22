@@ -1,5 +1,22 @@
 # Journal des versions
 
+## 0.12.0 — 22 décembre 2026 (ajouter un lieu inconnu depuis « Origines à vérifier », socle 0.18.1)
+### Remarque du propriétaire
+- Une origine que Comptoir ne situe pas avait l'air désactivée (pointillés, gris) et ne pouvait pas être choisie ; « Aucune » était le seul bouton net.
+### Interface
+- « Nouveau lieu » : un bouton normal. Un clic situe le lieu d'après Wikidata (pays ou région, coordonnées, pays d'une région), l'ajoute à la liste de Comptoir et le pose sur le cocktail. Sans coordonnées ni pays, ou si Wikidata ne répond pas, un message le dit et rien n'est ajouté.
+- « Aucune » devient un lien, après les origines. Pendant l'ajout, les choix de la question sont grisés.
+- Seuls un pays, une région ou une ville s'ajoutent (un bar, un hôtel ou un bâtiment est refusé avec un message). Un pays déjà connu sous un autre nom n'est pas doublé ; un territoire d'un royaume va sous son pays.
+- Journal : « Annuler » est un appui maintenu quand il efface un lieu ajouté ou une origine qui n'existait pas.
+- Carte : un pays ajouté trop petit pour la carte du monde (ou sans code ISO) se montre par un point.
+### Serveur
+- Table `lieu_ajoute` (dans `comptoir.db`, donc dans la copie de nuit) ; `lieux.situer` (lecture seule : P17, P625, P31, P299).
+- Tous les choix d'origine (lieu connu, nouveau lieu, « Aucune ») sont au Journal et s'annulent : la question revient ; un lieu ajouté s'en va dès que plus aucune recette ne l'emploie.
+- La recherche coupée dans Connexion bloque aussi l'ajout d'un lieu.
+### Socle 0.18.1
+- `maison.py`, `journal.py`, `services/`, `BoutonMaintenu`, `Journal`, `Rail`, `Repliable` recopiés.
+- Jamais essayé sur la vraie installation (réponses réelles de Wikidata, affichage sur un vrai iPhone).
+
 ## 0.11.2 — 21 décembre 2026 (Wikidata : en-tête User-Agent)
 - **Remarque du propriétaire** (21/12/2026) : la fiche Wikidata affichait « Ne répond pas — Wikidata a répondu 403 ».
 - Wikimedia refuse les requêtes sans nom d'outil, version et contact : toutes les requêtes Wikidata envoient maintenant `Comptoir/<version> (adresse du dépôt ; appli maison auto-hebergee) httpx/<version>`.

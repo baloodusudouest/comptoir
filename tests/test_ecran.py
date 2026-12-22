@@ -614,3 +614,28 @@ def test_filtres_a_bascule_prune(navigateur, adresse, taille):
     sans_debordement(page)
     assert erreurs == []
     page.close()
+
+
+@pytest.mark.parametrize("taille", ["pc", "iphone"])
+def test_nouveau_lieu_dans_les_origines(navigateur, adresse, taille):
+    """0.12.0 : l'origine inconnue est un bouton normal (contour de l'appli, mention lisible), « Aucune » un lien placé
+    après ; un clic ajoute le lieu et règle la question ; annulé depuis le Journal pour le serveur partagé."""
+    page, erreurs = ouvrir(navigateur, adresse, taille, "a-traiter/origine")
+    bouton = page.get_by_role("button", name="Arizona · nouveau lieu")
+    bouton.wait_for()
+    style, bord, primaire = bouton.evaluate("""(b) => {
+        const sonde = document.createElement('i'); sonde.style.color = 'var(--primary)'; document.body.append(sonde)
+        const primaire = getComputedStyle(sonde).color; sonde.remove()
+        return [getComputedStyle(b).borderStyle, getComputedStyle(b).borderTopColor, primaire] }""")
+    assert style == "solid" and bord == primaire                                # le contour de l'appli
+    aucune = page.locator("[data-bloc]", has=bouton).get_by_role("button", name="Aucune")
+    assert aucune.evaluate("(b) => getComputedStyle(b).borderTopColor") in ("rgba(0, 0, 0, 0)", "transparent")
+    assert aucune.bounding_box()["y"] >= bouton.bounding_box()["y"]
+    sans_debordement(page)
+    bouton.click()
+    bouton.wait_for(state="detached")
+    page.evaluate("""async () => {
+        const l = (await (await fetch('/api/journal')).json()).lignes.find((x) => x.phrase.includes('Arizona'))
+        await fetch(`/api/journal/${l.id}/annuler`, { method: 'POST' }) }""")
+    assert erreurs == []
+    page.close()

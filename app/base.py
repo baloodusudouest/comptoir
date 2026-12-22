@@ -97,6 +97,18 @@ CREATE TABLE IF NOT EXISTS lieu_recette (
     preuve TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (recette_id, sorte, lieu)
 );
+CREATE TABLE IF NOT EXISTS lieu_ajoute (    -- 0.12.0 : lieux ajoutés depuis « À traiter », situés par Wikidata
+    id TEXT PRIMARY KEY,
+    nom TEXT NOT NULL,
+    type TEXT NOT NULL,                    -- pays, region
+    pays TEXT NOT NULL,
+    parent TEXT,
+    lat REAL NOT NULL,
+    lon REAL NOT NULL,
+    iso INTEGER,
+    element TEXT NOT NULL,                 -- identifiant Wikidata (Q…)
+    ajoute_le TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS a_traiter (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     type TEXT NOT NULL,                    -- recette, ingredient, origine, evoque

@@ -18,6 +18,7 @@ class FauxWikidata:
 
     def __init__(self):
         self.demandes: list[httpx.Request] = []
+        self.redirige: dict[str, str] = {}
         # Daïquiri : un seul cocktail, pays d'origine Cuba. Négroni : deux éléments « cocktail » aux origines différentes.
         self.recherches = {
             "Daïquiri": [{"id": "Q1", "description": "cocktail à base de rhum"}],
@@ -38,7 +39,8 @@ class FauxWikidata:
         if p.get("action") == "wbsearchentities":
             return httpx.Response(200, json={"search": self.recherches.get(p["search"], [])})
         if p.get("action") == "wbgetentities":
-            return httpx.Response(200, json={"entities": {i: self.entites.get(i, {}) for i in p["ids"].split("|")}})
+            ids = [self.redirige.get(i, i) for i in p["ids"].split("|")]       # élément fusionné : clé d'arrivée
+            return httpx.Response(200, json={"entities": {i: self.entites.get(i, {}) for i in ids}})
         if p.get("action") == "query":
             return httpx.Response(200, json={"query": {"general": {}}})
         return httpx.Response(400)

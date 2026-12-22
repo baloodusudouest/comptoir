@@ -103,6 +103,10 @@ class Travail:
             self.base.ecrire("INSERT OR REPLACE INTO cache_web (cle, contenu, le) VALUES (?, ?, ?)",
                              cle_cache, json.dumps(candidats, ensure_ascii=False), maintenant())
         self.base.ecrire("INSERT OR REPLACE INTO cache_web (cle, contenu, le) VALUES (?, '', ?)", f"origine:{r['id']}", maintenant())
+        for c in candidats:       # la liste des lieux a pu changer depuis la mise en cache
+            c["lieu"] = self.lieux.connu(c)
+            if c["lieu"] and c["lieu"] not in self.lieux.embarques and not self.base.un("SELECT 1 x FROM lieu_ajoute WHERE id = ?", c["lieu"]):
+                c["lieu"] = None          # un lieu ajouté puis retiré : la base fait foi
         connus = list(dict.fromkeys(c["lieu"] for c in candidats if c["lieu"]))
         elements = {c["element"] for c in candidats}
         if len(connus) == 1 and len(elements) == 1:

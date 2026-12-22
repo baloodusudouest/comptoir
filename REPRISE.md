@@ -2,6 +2,8 @@
 
 À lire en premier ; mis à jour dans le même commit que le code.
 
+> **0.12.0 (22/12/2026)** : socle 0.18.1. « Nouveau lieu » dans À traiter › Origines : `lieux.situer` (Wikidata : P17, P625, P31, P299), table `lieu_ajoute`, `Lieux.charger` (liste embarquée + ajoutés, même objet partagé avec la tâche de fond), `Lieux.connu(candidat)` (toujours relire le lieu d'un candidat par là). Plusieurs P17 sur un élément : le premier (préféré d'abord) est pris. Pays retrouvé par code ISO (P299), puis `ROYAUMES`, puis nom. Seuls pays, régions et villes s'ajoutent (libellés des P31). Les noms ajoutés ne sont jamais « évoqués » par un titre (`noms_ajoutes`). Choix d'origine au Journal (`origine`, annuleur `_defaire_origine`, verrou `_VERROU_LIEUX`, lieu décidé d'après la base). Test `tests/test_nouveau_lieu.py`. Jamais essayé sur la vraie installation.
+>
 > **0.11.2 (21/12/2026)** : User-Agent conforme à Wikimedia (`lieux.AGENT`, `ENTETES`), envoyé par requête à Wikidata (essai de la fiche et tâche d'origine). ASCII obligatoire : l'ancien en-tête accentué faisait lever `UnicodeEncodeError` (un `ValueError`, rattrapé par `travail.py`) : la recherche d'origine n'a sans doute jamais abouti (rien n'est mis en cache sur erreur : ces recettes seront cherchées). Jamais essayé sur la vraie installation.
 >
 > **0.11.1 (21/12/2026)** : boutons à bascule du socle 0.17.9 (choisi = fond plein prune, pas choisi = pourtour prune) ; `button.svelte` recopié ; lignes « Par lieu » en `data-selection="propre"`. Jamais essayé sur la vraie installation.

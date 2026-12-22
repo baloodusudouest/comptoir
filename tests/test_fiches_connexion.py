@@ -3,7 +3,7 @@ ANNEAU_CLE seulement (jamais MAISON_JETON), « Vérifier » d'un service pas rel
 du module commun et de l'interface commune."""
 from pathlib import Path
 
-from app import main, maison
+from app import journal, main, maison
 from app.config import APPLI
 from tests.conftest import MDP, fabriquer_client
 
@@ -60,7 +60,7 @@ def test_verifier_inconnu_et_pas_relie(client):
 
 
 def test_copies_communes_non_retouchees():
-    assert maison.CONTRAT == 3 and maison.CONTRAT_A_TRAITER == 1 and maison.VERSION_SOCLE == "0.17.3"
+    assert maison.CONTRAT == 3 and maison.CONTRAT_A_TRAITER == 1 and maison.VERSION_SOCLE == journal.VERSION_SOCLE
     assert maison.empreinte_calculee() == maison.empreinte_ecrite()
     for nom in maison.FICHIERS_INTERFACE:
         ecrite, calculee = maison.empreinte_interface(RACINE / "frontend" / "src" / "lib" / "services" / nom)

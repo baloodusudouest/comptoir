@@ -28,7 +28,8 @@
 
   const compte = (l) => sorte === 'cree_a' ? l.cree_a.length : sorte === 'evoque' ? l.evoque.length : new Set([...l.cree_a, ...l.evoque]).size
   let parIso = $derived(new Map(lieux.filter((l) => l.type === 'pays' && l.iso && compte(l)).map((l) => [String(l.iso).padStart(3, '0'), l])))
-  let points = $derived(lieux.filter((l) => l.type !== 'pays' && compte(l)))
+  // Un pays sans forme sur la carte (trop petit, ou sans code ISO) se montre par un point
+  let points = $derived(lieux.filter((l) => (l.type !== 'pays' || !formeParIso.has(String(l.iso).padStart(3, '0'))) && compte(l)))
   let maxi = $derived(Math.max(1, ...[...parIso.values()].map(compte)))
   // Étiquettes : au centre de la plus grande partie du pays (la France sans la Guyane, par exemple)
   let etiquettes = $derived([...parIso.entries()].map(([iso, l]) => {

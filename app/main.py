@@ -22,6 +22,7 @@ import json
 import logging
 import re
 import sqlite3
+import threading
 import urllib.error
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
@@ -37,7 +38,7 @@ from .base import Base, instant_precis, maintenant
 from .calcul import Bar, calculer, manquants
 from .config import APPLI, EXCLUS_SAUVEGARDE, REGLAGES, REGLAGES_SECRETS, REPRISES, Config, charger
 from .ingredients import Arbre, lire_ligne, normaliser, rapprocher
-from .lieux import ENTETES as ENTETES_WIKIDATA, Lieux
+from .lieux import ENTETES as ENTETES_WIKIDATA, Insituable, Lieux, PasUnLieu, situer
 from .travail import Travail
 
 log = logging.getLogger("comptoir")
@@ -130,7 +131,7 @@ async def cycle(app: FastAPI):
         log.warning("journal indisponible (%s)", maison.message_erreur(exc))
     # Réglages d'usage : <data>/reglages.json ; l'ancienne variable de la stack n'est lue qu'au premier démarrage
     reglages = maison.Reglages(cfg.data / "reglages.json", REGLAGES, REPRISES, REGLAGES_SECRETS)
-    ETAT.update(cfg=cfg, base=base, reglages=reglages, sessions=Sessions(APPLI, cfg.password, _generation(cfg)), lieux=Lieux())
+    ETAT.update(cfg=cfg, base=base, reglages=reglages, sessions=Sessions(APPLI, cfg.password, _generation(cfg)), lieux=Lieux(base.lire("SELECT * FROM lieu_ajoute")))
     for k in reglages.repris:      # le nom de la variable reste dans le détail replié, jamais dans la phrase
         _noter("reglage", f"« {_libelle_reglage(k)} » repris de la stack au premier démarrage : {_texte(reglages.get(k))}. "
                           "Il se change maintenant dans Connexion.", "automatique", detail=f"Variable lue : {REPRISES[k]}.")
@@ -401,14 +402,15 @@ def _lieux_recette(cnx, recette_id: int, titre: str, textes: str, rubrique_origi
 # pourquoi s'il refuse). Les titres des livres sont ceux des livres du foyer : ils ne sont jamais écrits dans le dépôt.
 
 def _noter(quoi: str, phrase: str, origine: str = "ecran", service: str | None = None, avant: dict | None = None,
-           apres: dict | None = None, annulable: bool = False, detail: str | None = None):
+           apres: dict | None = None, annulable: bool = False, detail: str | None = None, maintenir: bool = False):
     """Écrit au Journal ; rend le numéro de la ligne (None si le Journal est absent ou en panne : une panne du Journal
     n'empêche jamais un geste, il est déjà fait)."""
     j = ETAT.get("journal")
     if j is None:
         return None
     try:
-        return j.ecrire(quoi, phrase, origine, service, avant=avant, apres=apres, annulable=annulable, detail=detail)
+        return j.ecrire(quoi, phrase, origine, service, avant=avant, apres=apres, annulable=annulable, detail=detail,
+                        maintenir=maintenir)
     except Exception as exc:                                       # noqa: BLE001
         log.warning("geste fait, mais non noté au Journal (%s)", maison.message_erreur(exc))
         return None
@@ -541,7 +543,62 @@ def _defaire_equivalence_retiree(avant, apres) -> None:
     B().ecrire("INSERT OR IGNORE INTO equivalence (a, b, ajoutee_le) VALUES (?, ?, ?)", a, b, (avant or {}).get("ajoutee_le") or instant_precis())
 
 
-ANNULEURS = {"reglage": _defaire_reglage, "correction": _defaire_correction, "ecartee": _defaire_ecartee,
+def recharger_lieux() -> None:
+    ETAT["lieux"].charger(B().lire("SELECT * FROM lieu_ajoute"))      # même objet : la tâche de fond le partage
+
+
+def _lieu_existe(id_: str) -> bool:
+    """D'après la base (et la liste embarquée), jamais d'après la mémoire des lieux."""
+    return id_ in ETAT["lieux"].embarques or B().un("SELECT 1 x FROM lieu_ajoute WHERE id = ?", id_) is not None
+
+
+def _retirer_orphelins(cnx, ids: list[str]) -> None:
+    """Retire, parmi `ids`, les lieux ajoutés que plus aucune recette ni aucun autre lieu ajouté n'utilise."""
+    retire = True
+    while retire:                                   # une ville partie, sa région puis son pays peuvent suivre
+        retire = False
+        for id_ in ids:
+            sert = cnx.execute("""SELECT 1 FROM lieu_recette WHERE lieu = ?
+                                  UNION SELECT 1 FROM lieu_ajoute WHERE parent = ? OR (pays = ? AND id != ?)""",
+                               (id_, id_, id_, id_)).fetchone()
+            if not sert and cnx.execute("DELETE FROM lieu_ajoute WHERE id = ?", (id_,)).rowcount:
+                retire = True
+
+
+def _defaire_origine(avant, apres) -> None:
+    """Retire l'origine choisie (ou rouvre la question après « Aucune »). Un lieu ajouté (par ce choix ou un autre) s'en va
+    aussi dès que plus aucune recette ne l'emploie."""
+    avant, apres = avant or {}, apres or {}
+    rid, lieu = apres.get("recette"), apres.get("lieu")
+    with _VERROU_LIEUX:
+        if not B().un("SELECT 1 x FROM recette WHERE id = ?", rid):
+            raise historique.PlusAnnulable("Cette recette n'existe plus : rien n'a été remis.")
+        if lieu:
+            actuel = B().un("SELECT etat, source, preuve FROM lieu_recette WHERE recette_id = ? AND sorte = 'cree_a' AND lieu = ?", rid, lieu)
+            if not actuel or any(actuel[k] != apres.get(k) for k in ("etat", "source", "preuve")):
+                raise historique.PlusAnnulable("Cette origine a changé depuis : rien n'a été remis.")
+        # le lieu et ceux qui le contiennent (ville, région, pays), avant tout retrait
+        concernes, courant = list(reversed(apres.get("ajoutes", []))), lieu
+        while courant:
+            ligne = B().un("SELECT parent, pays FROM lieu_ajoute WHERE id = ?", courant)
+            if not ligne:
+                break
+            concernes += [courant, ligne["pays"]]
+            courant = ligne["parent"]
+        with B().transaction() as cnx:
+            if lieu:
+                cnx.execute("DELETE FROM lieu_recette WHERE recette_id = ? AND sorte = 'cree_a' AND lieu = ?", (rid, lieu))
+                ancien = avant.get("origine")
+                if ancien:
+                    cnx.execute("INSERT INTO lieu_recette (recette_id, lieu, sorte, etat, source, preuve) VALUES (?, ?, 'cree_a', ?, ?, ?)",
+                                (rid, lieu, ancien["etat"], ancien["source"], ancien["preuve"]))
+            _retirer_orphelins(cnx, concernes)
+            if cnx.execute("SELECT 1 FROM a_traiter WHERE type = 'origine' AND recette_id = ? AND resolu_le IS NULL", (rid,)).fetchone() is None:
+                cnx.execute("UPDATE a_traiter SET resolu_le = NULL WHERE id = ?", (avant.get("a_traiter"),))
+        recharger_lieux()
+
+
+ANNULEURS = {"origine": _defaire_origine, "reglage": _defaire_reglage, "correction": _defaire_correction, "ecartee": _defaire_ecartee,
              "rattachement": _defaire_rattachement, "suppression": _defaire_suppression,
              "equivalence-ajout": _defaire_equivalence_ajoutee, "equivalence-retrait": _defaire_equivalence_retiree}
 
@@ -1201,12 +1258,99 @@ def a_traiter():
             e["recettes"] = len(inconnus.get(e["cle"], ()))
         if e["type"] == "origine":
             for c in e["donnees"].get("candidats", []):
-                c["chemin"] = lieux.chemin(c["lieu"]) if c.get("lieu") else None
+                c["lieu"] = lieux.connu(c)
+                c["chemin"] = lieux.chemin(c["lieu"]) if c["lieu"] else None
     return {"tuiles": _tuiles_de(elements), "elements": elements}
 
 
 def _resoudre(id_: int) -> None:
     B().ecrire("UPDATE a_traiter SET resolu_le = ? WHERE id = ?", maintenant(), id_)
+
+
+_VERROU_LIEUX = threading.Lock()      # tout choix d'origine et son annulation écrivent l'un après l'autre
+# Le Journal s'écrit hors de ce verrou : son annuleur le prend, sous le verrou du Journal.
+
+
+def _encore_ouverte(id_: int) -> None:
+    if not B().un("SELECT 1 x FROM a_traiter WHERE id = ? AND resolu_le IS NULL", id_):
+        raise HTTPException(404, "Cette question est déjà réglée.")
+
+
+def _poser_origine(t: dict, lieu: str | None, source: str, preuve: str, ajoutes: tuple = ()) -> dict:
+    """Règle une question d'origine (lieu None : « Aucune »), sous _VERROU_LIEUX. Rend la ligne à écrire au Journal."""
+    rid = t["recette_id"]
+    avant = {"a_traiter": t["id"], "origine": None}
+    if lieu:
+        avant["origine"] = B().un("SELECT etat, source, preuve FROM lieu_recette WHERE recette_id = ? AND sorte = 'cree_a' AND lieu = ?", rid, lieu)
+        B().ecrire("INSERT OR REPLACE INTO lieu_recette (recette_id, lieu, sorte, etat, source, preuve) VALUES (?, ?, 'cree_a', 'valide', ?, ?)",
+                   rid, lieu, source, preuve)
+    _resoudre(t["id"])
+    titre = B().un("SELECT titre FROM recette WHERE id = ?", rid)["titre"]
+    nom = " › ".join(ETAT["lieux"].chemin(lieu)) if lieu else "aucune retenue"
+    mention = " (nouveau lieu ajouté)" if ajoutes else ""
+    return {"phrase": f"Origine de « {titre} » : {nom}{mention}.", "avant": avant,
+            "apres": {"recette": rid, "lieu": lieu, "etat": "valide", "source": source, "preuve": preuve, "ajoutes": list(ajoutes)},
+            # annuler efface un lieu ajouté, ou une origine qui n'existait pas : appui maintenu
+            "maintenir": bool(ajoutes) or bool(lieu and not avant["origine"])}
+
+
+def _noter_origine(ligne: dict) -> None:
+    _noter("origine", ligne["phrase"], "ecran", avant=ligne["avant"], apres=ligne["apres"], annulable=True,
+           maintenir=ligne["maintenir"])
+
+
+def _ajouter_lieu_et_origine(t: dict, donnees: dict, libelle: str) -> dict:
+    """Le lieu que Comptoir ne connaît pas : situé par Wikidata, ajouté à la liste, puis posé sur la recette."""
+    candidat = next((c for c in donnees.get("candidats", []) if c.get("libelle") == libelle), None)
+    if candidat is None:
+        raise HTTPException(400, "Lieu inconnu.")
+    preuve = f"https://www.wikidata.org/wiki/{candidat.get('element')}"
+    lieux: Lieux = ETAT["lieux"]
+    with _VERROU_LIEUX:
+        recharger_lieux()
+    lieu, fiches = lieux.connu(candidat), []
+    if lieu is None:                                  # Wikidata s'interroge hors du verrou
+        if not R().get("recherche_web"):
+            raise HTTPException(409, "La recherche dans Wikidata est coupée (Connexion) : le lieu n'est pas ajouté.")
+        try:
+            lieu, fiches = situer(candidat, lieux, ETAT["cfg"].wikidata_url, ETAT.get("client_wikidata"))
+        except PasUnLieu:
+            _noter_appel(libelle, "pas un lieu")
+            raise HTTPException(422, f"D'après Wikidata, « {libelle} » n'est ni un pays, ni une région, ni une ville : "
+                                     "le lieu n'est pas ajouté.") from None
+        except Insituable:
+            _noter_appel(libelle, "insituable")
+            raise HTTPException(422, f"Wikidata ne donne pas de quoi situer « {libelle} » (pays ou coordonnées) : "
+                                     "le lieu n'est pas ajouté.") from None
+        except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as e:
+            _noter_appel(libelle, f"erreur ({e.__class__.__name__})")
+            raise HTTPException(502, "Wikidata ne répond pas : le lieu n'est pas ajouté. Réessaie plus tard.") from None
+        _noter_appel(libelle, "ok")
+    change = HTTPException(409, "La liste des lieux vient de changer : réessaie.")
+    with _VERROU_LIEUX:
+        _encore_ouverte(t["id"])                      # réglée pendant la recherche : ni second choix, ni lieu ajouté
+        recharger_lieux()
+        deja = lieux.connu(candidat)
+        if deja:
+            lieu, fiches = deja, []
+        neuves = [f for f in fiches if not _lieu_existe(f["id"])]
+        prevus = {f["id"] for f in neuves}
+        if any(p and p not in prevus and not _lieu_existe(p) for f in neuves for p in (f["parent"],)) \
+                or (lieu not in prevus and not _lieu_existe(lieu)):
+            raise change
+        for f in neuves:
+            B().ecrire("INSERT INTO lieu_ajoute (id, nom, type, pays, parent, lat, lon, iso, element, ajoute_le) "
+                       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", f["id"], f["nom"], f["type"], f["pays"], f["parent"],
+                       f["lat"], f["lon"], f["iso"], f["element"], maintenant())
+        recharger_lieux()
+        ajoutes = tuple(f["id"] for f in neuves)
+        ligne = _poser_origine(t, lieu, "wikidata", preuve, ajoutes)
+    _noter_origine(ligne)
+    return {"ok": True, "lieu": lieu, "ajoutes": list(ajoutes)}
+
+
+def _noter_appel(cible: str, statut: str) -> None:
+    B().ecrire("INSERT INTO appel_externe (le, service, cible, statut) VALUES (?, 'wikidata', ?, ?)", maintenant(), cible, statut)
 
 
 @app.post("/api/a-traiter/{id_}")
@@ -1248,13 +1392,15 @@ def resoudre(id_: int, corps: dict = Body(...)):
                apres={"alias": t["cle"], "ingredient": ing, "lignes": [l["id"] for l in lignes]}, annulable=True)
         return {"ok": True, "lignes": len(lignes)}
     if t["type"] == "origine":
+        if corps.get("nouveau"):
+            return _ajouter_lieu_et_origine(t, d, str(corps["nouveau"]))
         lieu = corps.get("lieu")
-        if lieu:
-            if lieu not in lieux.lieux:
+        with _VERROU_LIEUX:
+            _encore_ouverte(t["id"])
+            if lieu and not _lieu_existe(lieu):
                 raise HTTPException(400, "Lieu inconnu.")
-            B().ecrire("INSERT OR REPLACE INTO lieu_recette (recette_id, lieu, sorte, etat, source, preuve) VALUES (?, ?, 'cree_a', 'valide', ?, ?)",
-                       t["recette_id"], lieu, "main" if corps.get("saisi") else d.get("source", "wikidata"), corps.get("preuve", ""))
-        _resoudre(id_)
+            ligne = _poser_origine(t, lieu, "main" if corps.get("saisi") else d.get("source", "wikidata"), str(corps.get("preuve", "")))
+        _noter_origine(ligne)
         return {"ok": True}
     if t["type"] == "evoque":
         lieu = corps.get("lieu") or (d.get("lieu") if action == "oui" else None)

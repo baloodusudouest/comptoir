@@ -19,9 +19,13 @@
   const explications = {
     recette: 'Le découpage de ces recettes est incertain : compare avec le livre, puis valide ou corrige.',
     ingredient: 'Noms d\'ingrédients que Comptoir ne reconnaît pas. Une réponse vaut pour toutes les recettes qui les emploient.',
-    origine: 'Wikidata propose plusieurs origines, ou une origine que Comptoir ne situe pas.',
+    origine: 'Wikidata propose plusieurs origines, ou une origine que Comptoir ne situe pas encore : choisis un « nouveau lieu » pour l\'ajouter.',
     evoque: 'Ces noms ressemblent à un lieu, mais peuvent vouloir dire autre chose.',
   }
+  // Un nom de lieu long passe à la ligne dans son bouton
+  const LIEU = 'h-auto min-h-(--hauteur-bouton) max-w-full whitespace-normal py-1.5 text-left'
+  let ajout = $state(null)     // question dont le nouveau lieu est en train d'être situé
+  let refus = $state({})       // id de la question → pourquoi le lieu n'a pas été ajouté
   const INPUT = 'h-(--hauteur-bouton) rounded-lg border border-input bg-card px-3 text-courant outline-none focus:border-ring'
 
   async function charger() {
@@ -36,6 +40,15 @@
       await api.post(`/api/a-traiter/${q.id}`, corps)
       await Promise.all([charger(), recharger()])
     } catch (e) { erreur = e.message }
+  }
+  async function ajouter(q, libelle) {
+    ajout = q.id
+    refus[q.id] = ''
+    try {
+      await api.post(`/api/a-traiter/${q.id}`, { nouveau: libelle })
+      await Promise.all([charger(), recharger()])
+    } catch (e) { refus[q.id] = e.message }
+    ajout = null
   }
   async function ignorerRecette(q) {
     await api.post(`/api/recettes/${q.recette_id}/ignorer`)
@@ -123,16 +136,17 @@
         {:else if q.type === 'origine'}
           <p><span class="carte-nom-petit">{q.recette_titre}</span>{' '}<span class="text-secondaire text-muted-foreground">({q.livre})</span></p>
           <p class="mt-2 text-secondaire text-muted-foreground">Origines trouvées dans Wikidata :</p>
-          <div class="mt-3 flex flex-wrap gap-2">
+          <div class="mt-3 flex flex-wrap items-center gap-2" class:opacity-60={ajout === q.id} aria-busy={ajout === q.id}>
             {#each q.donnees.candidats as c}
               {#if c.lieu}
-                <Button variant="outline" onclick={() => repondre(q, { lieu: c.lieu, preuve: `https://www.wikidata.org/wiki/${c.element}` })}>{c.chemin.join(' › ')}</Button>
+                <Button variant="outline" class={LIEU} disabled={ajout === q.id} onclick={() => repondre(q, { lieu: c.lieu, preuve: `https://www.wikidata.org/wiki/${c.element}` })}>{c.chemin.join(' › ')}</Button>
               {:else}
-                <span class="rounded-lg border border-dashed px-3 py-2 text-secondaire text-muted-foreground">{c.libelle} (lieu inconnu de Comptoir)</span>
+                <Button variant="outline" class={LIEU} disabled={ajout === q.id} onclick={() => ajouter(q, c.libelle)}>{c.libelle} · <span class="text-app-texte">nouveau lieu</span></Button>
               {/if}
             {/each}
-            <Button variant="ghost" onclick={() => repondre(q, {})}>Aucune</Button>
+            <Button variant="link" disabled={ajout === q.id} onclick={() => repondre(q, {})}>Aucune</Button>
           </div>
+          {#if refus[q.id]}<p class="mt-3 text-secondaire text-destructive" role="alert">{refus[q.id]}</p>{/if}
         {:else if q.type === 'evoque'}
           <p><span class="carte-nom-petit">{q.recette_titre}</span> évoque-t-il <span class="font-medium">{q.donnees.chemin.slice().reverse().join(', ')}</span> ?</p>
           <div class="mt-4 flex flex-wrap gap-2">

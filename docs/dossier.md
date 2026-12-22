@@ -319,3 +319,7 @@ Reporté après le conseil. Exigences retenues pour la reprise :
 - **Sonde faite** sur un vrai livre de 2 978 recettes : toutes ont leur page, 1 806 leur photo, 254 un lieu évoqué sûr. « Créé à » reste affiché : la rubrique « Origine » des livres le donne souvent entre parenthèses.
 - **Conseils** (demande de Julien) : onglet de Cocktails plutôt qu'entrée de navigation, pour rester à six entrées. Rempli à l'import ; il attend le scan du livre complet.
 - **Connexion** sorti des Réglages, comme le veut le format commun.
+
+## Décisions de la 0.12 (22/12/2026)
+- Une origine inconnue s'ajoute depuis « À traiter », située par Wikidata : pays, région ou ville seulement.
+- Plusieurs pays (P17) sur un élément Wikidata : le premier est pris (le préféré d'abord).

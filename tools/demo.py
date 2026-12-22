@@ -31,10 +31,17 @@ def faux_wikidata(requete: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"search": trouves})
     if p.get("action") == "wbgetentities":
         ent = {"Q2": {"claims": {"P495": [{"mainsnak": {"datavalue": {"value": {"id": "Q38"}}}}]}},
-               "Q4": {"claims": {"P495": [{"mainsnak": {"datavalue": {"value": {"id": "Q30"}}}}],
+               "Q4": {"claims": {"P495": [{"mainsnak": {"datavalue": {"value": {"id": "Q30"}}}},
+                                          {"mainsnak": {"datavalue": {"value": {"id": "Q816"}}}}],
                                  "P1071": [{"mainsnak": {"datavalue": {"value": {"id": "Q60"}}}}]}},
                "Q38": {"labels": {"fr": {"value": "Italie"}}}, "Q30": {"labels": {"fr": {"value": "États-Unis"}}},
-               "Q60": {"labels": {"fr": {"value": "New York"}}}}
+               "Q60": {"labels": {"fr": {"value": "New York"}}},
+               # un lieu que Comptoir ne connaît pas encore : « nouveau lieu » dans À traiter
+               "Q35657": {"labels": {"fr": {"value": "État des États-Unis"}}},
+               "Q816": {"labels": {"fr": {"value": "Arizona"}}, "claims": {
+                   "P31": [{"mainsnak": {"datavalue": {"value": {"id": "Q35657"}}}}],
+                   "P17": [{"mainsnak": {"datavalue": {"value": {"id": "Q30"}}}}],
+                   "P625": [{"mainsnak": {"datavalue": {"value": {"latitude": 34.3, "longitude": -111.7}}}}]}}}
         return httpx.Response(200, json={"entities": {i: ent.get(i, {}) for i in p["ids"].split("|")}})
     return httpx.Response(200, json={})
 

@@ -2,10 +2,11 @@
   // Cocktails : toutes les recettes (filtres), « Par lieu » (liste pays › région › ville, et carte embarquée)
   // ou « Conseils » (les pages des livres qui ne sont pas des recettes).
   import Conseils from './Conseils.svelte'
-  import Star from '@lucide/svelte/icons/star'
+  import Heart from '@lucide/svelte/icons/heart'
+  import Search from '@lucide/svelte/icons/search'
   import MapIcon from '@lucide/svelte/icons/map'
   import List from '@lucide/svelte/icons/list'
-  import { etat, nomsLieux, vues } from '$lib/donnees.svelte.js'
+  import { etat, nomsLieux, nomContient, vues } from '$lib/donnees.svelte.js'
   import CarteCocktail from '$lib/components/CarteCocktail.svelte'
   import { Button } from '$lib/components/ui/button/index.js'
   import Vide from '$lib/components/Vide.svelte'
@@ -16,15 +17,16 @@
 
   // ---------------------------------------------------------------- liste
   // Valeurs reprises de « vues » : le retour depuis une fiche retrouve les mêmes filtres
+  let recherche = $state(vues.liste.recherche)
   let livre = $state(vues.liste.livre)
   let base = $state(vues.liste.base)
   let quoi = $state(vues.liste.quoi)        // tout, faisables, presque
   let favoris = $state(vues.liste.favoris)
-  $effect(() => { Object.assign(vues.liste, { livre, base, quoi, favoris }) })
+  $effect(() => { Object.assign(vues.liste, { recherche, livre, base, quoi, favoris }) })
   let livres = $derived([...new Map(etat.recettes.map((r) => [r.livre_id, r.livre])).entries()].sort((a, b) => a[1].localeCompare(b[1], 'fr', { sensitivity: 'base' })))
   const numero = (p) => parseInt((p || '').replace(/^p\. /, ''), 10) || 0
   let liste = $derived(etat.recettes.filter((r) =>
-      (!livre || String(r.livre_id) === livre) && (!base || r.base === base) && (!favoris || r.favori) &&
+      (!livre || String(r.livre_id) === livre) && (!base || r.base === base) && (!favoris || r.favori) && nomContient(r, recherche) &&
       (quoi === 'tout' || (quoi === 'faisables' ? etat.faisables.has(r.id) : etat.presque.has(r.id))))
     .sort((a, b) => (livre ? numero(a.pages) - numero(b.pages) : 0) || etat.recettes.indexOf(a) - etat.recettes.indexOf(b)))   // ordre alphabétique donné par le serveur
 
@@ -61,6 +63,11 @@
 {#if sous === 'conseils'}
   <Conseils id={detail} />
 {:else if sous !== 'lieux'}
+  <label class="mb-4 flex h-(--hauteur-bouton) max-w-md items-center gap-2 rounded-full border border-input bg-card px-4 focus-within:border-ring">
+    <Search class="size-4 text-muted-foreground" aria-hidden="true" />
+    <span class="sr-only">Chercher un cocktail</span>
+    <input type="search" bind:value={recherche} placeholder="Chercher un cocktail" class="min-w-0 flex-1 bg-transparent outline-none" />
+  </label>
   <div class="mb-6 flex flex-wrap gap-2" role="group" aria-label="Filtres">
     <label class="flex h-(--hauteur-bouton) items-center rounded-full border border-input bg-card px-3 text-secondaire"><span class="sr-only">Livre</span>
       <select bind:value={livre} class="max-w-56 bg-transparent outline-none">
@@ -82,15 +89,18 @@
       </select>
     </label>
     <Button variant="outline" class="rounded-full" aria-pressed={favoris} onclick={() => (favoris = !favoris)}>
-      <Star class="size-4" aria-hidden="true" /> Favoris
+      <Heart class="size-4" aria-hidden="true" /> Favoris
     </Button>
   </div>
-  <p class="mb-4 text-secondaire text-muted-foreground">{liste.length} {liste.length > 1 ? 'recettes' : 'recette'}{livre ? ', dans l\'ordre des pages du livre' : ''}</p>
+  <p class="mb-4 text-secondaire text-muted-foreground" role="status">{liste.length} {liste.length > 1 ? 'recettes' : 'recette'}{livre ? ', dans l\'ordre des pages du livre' : ''}</p>
   <ul aria-label="Recettes" class="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
     {#each liste as r (r.id)}
       <li><CarteCocktail recette={r} manque={etat.presque.get(r.id)} lieux={nomsLieux([...r.cree_a, ...r.evoque])} /></li>
     {/each}
   </ul>
+  {#if etat.charge && etat.recettes.length && !liste.length}
+    <p class="max-w-prose text-muted-foreground">Aucun cocktail avec cette recherche et ces filtres.</p>
+  {/if}
 {:else}
   <div class="mb-5 flex flex-wrap items-center gap-2">
     <div class="flex flex-wrap gap-2" role="radiogroup" aria-label="Sorte de lieu">

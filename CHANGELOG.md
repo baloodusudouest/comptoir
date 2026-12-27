@@ -1,5 +1,19 @@
 # Journal des versions
 
+## 0.13.0 — 27 décembre 2026 (un cœur sur la vignette, une recherche dans Cocktails)
+### Demandes du propriétaire
+- Mettre un cocktail en favori directement depuis la liste, sans ouvrir sa fiche.
+- Un champ de recherche dans Cocktails.
+### Interface
+- Cocktails › Tous : champ « Chercher un cocktail » au-dessus des filtres, par nom, sans tenir compte des accents ni des majuscules (même règle qu'Au bar). Il se combine aux filtres et reste rempli au retour d'une fiche ; rien trouvé = une phrase le dit.
+- Un cœur en bas à droite de chaque vignette (Au bar, Cocktails, Par lieu) : un clic ajoute aux favoris, un autre retire. Il change tout de suite ; si le serveur refuse, il revient en arrière et un message le dit sous le cocktail.
+- Zone touchée de 44 px sur écran tactile, rond visible de 32 px. La coche verte « faisable » reste en haut à droite.
+- Le cœur remplace l'étoile des favoris partout (pastille, filtre « Favoris », fiche) : l'étoile ne sert plus qu'à la note du livre.
+- Avec le filtre « Favoris », retirer un favori l'enlève aussitôt de la liste.
+### Serveur
+- Rien ne change : même route `POST /api/recettes/{id}/favori`, favoris existants gardés.
+- Jamais essayé sur la vraie installation (vrai iPhone, vrais livres).
+
 ## 0.12.0 — 22 décembre 2026 (ajouter un lieu inconnu depuis « Origines à vérifier », socle 0.18.1)
 ### Remarque du propriétaire
 - Une origine que Comptoir ne situe pas avait l'air désactivée (pointillés, gris) et ne pouvait pas être choisie ; « Aucune » était le seul bouton net.

@@ -15,7 +15,7 @@ export const etat = $state({
 // Ce que l'on regardait dans Cocktails (filtres, lieu choisi, carte ou liste, zoom de la carte) : gardé quand on ouvre
 // un cocktail puis qu'on revient (« Retour »), et jusqu'au rechargement de la page.
 export const vues = $state({
-  liste: { livre: '', base: '', quoi: 'tout', favoris: false },
+  liste: { recherche: '', livre: '', base: '', quoi: 'tout', favoris: false },
   lieux: { sorte: 'les-deux', carte: false, choisi: null, zoom: null },
 })
 
@@ -29,6 +29,26 @@ export async function recharger() {
   etat.lieux = new Map(l.map((x) => [x.id, x]))
   etat.charge = true
   etat.maj++
+}
+
+// Recherche par nom (Au bar, Cocktails) : sans tenir compte des accents ni des majuscules
+const sansAccent = (s) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().trim()
+export function nomContient(r, recherche) {
+  return sansAccent(r.titre).includes(sansAccent(recherche))
+}
+
+// Le cœur d'une vignette (0.13.0) : l'écran change tout de suite ; si le serveur refuse, l'ancien état revient.
+export async function basculerFavori(id) {
+  const trouver = () => etat.recettes.find((x) => x.id === id)
+  const avant = !!trouver()?.favori
+  const poser = (v) => { const r = trouver(); if (r) r.favori = v }
+  poser(!avant)
+  try {
+    poser((await api.post(`/api/recettes/${id}/favori`, { favori: !avant })).favori)
+  } catch (e) {
+    poser(avant)
+    throw e
+  }
 }
 
 // « Mon livre, p. 42-43 » ; le livre seul si la page n'est pas connue

@@ -2,12 +2,12 @@
   // Au bar : l'écran d'ouverture. Ce qu'on peut faire ce soir, ce qu'il manque de peu, et la bouteille
   // qui en débloquerait le plus. Le geste répété (« un cocktail ce soir ») ne passe derrière aucune tuile.
   import Search from '@lucide/svelte/icons/search'
-  import Star from '@lucide/svelte/icons/star'
+  import Heart from '@lucide/svelte/icons/heart'
   import Leaf from '@lucide/svelte/icons/leaf'
   import MapPin from '@lucide/svelte/icons/map-pin'
   import Check from '@lucide/svelte/icons/check'
   import { api } from '$lib/api.js'
-  import { etat, recharger, nomsLieux } from '$lib/donnees.svelte.js'
+  import { etat, recharger, nomsLieux, nomContient } from '$lib/donnees.svelte.js'
   import { Button } from '$lib/components/ui/button/index.js'
   import Repliable from '$lib/components/Repliable.svelte'
   import Attente from '$lib/components/Attente.svelte'
@@ -20,12 +20,11 @@
   let base = $state('')
   let ajout = $state('')
 
-  const sansAccent = (s) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
   function garde(r) {
     if (favoris && !r.favori) return false
     if (sansAlcool && !r.sans_alcool) return false
     if (base && r.base !== base) return false
-    if (recherche && !sansAccent(r.titre).includes(sansAccent(recherche))) return false
+    if (!nomContient(r, recherche)) return false
     return true
   }
   let faisables = $derived(etat.recettes.filter((r) => etat.faisables.has(r.id) && garde(r)))
@@ -65,7 +64,7 @@
 <div class="mb-8 flex flex-wrap gap-2" role="group" aria-label="Filtres">
   <!-- Filtres à bascule : règle commune du bouton (socle 0.17.9) ; choisi = fond plein prune, pas choisi = pourtour et texte prune -->
   <Button variant="outline" class="rounded-full" aria-pressed={favoris} onclick={() => (favoris = !favoris)}>
-    <Star class="size-4" aria-hidden="true" /> Favoris
+    <Heart class="size-4" aria-hidden="true" /> Favoris
   </Button>
   <Button variant="outline" class="rounded-full" aria-pressed={sansAlcool} onclick={() => (sansAlcool = !sansAlcool)}>
     <Leaf class="size-4" aria-hidden="true" /> Sans alcool

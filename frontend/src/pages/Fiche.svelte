@@ -4,7 +4,7 @@
   // le verre et la déco, puis ce que le livre en dit (avis, origine, variante, autre nom).
   import { onMount } from 'svelte'
   import ArrowLeft from '@lucide/svelte/icons/arrow-left'
-  import Star from '@lucide/svelte/icons/star'
+  import Heart from '@lucide/svelte/icons/heart'
   import Martini from '@lucide/svelte/icons/martini'
   import { api } from '$lib/api.js'
   import { recharger, dose } from '$lib/donnees.svelte.js'
@@ -66,7 +66,7 @@
       <div class="flex items-start justify-between gap-4">
         <h1 class="carte-nom text-grand md:text-titre">{r.titre}</h1>
         <Button variant="outline" size="icon" class="shrink-0 rounded-full" onclick={basculerFavori} aria-pressed={r.favori} aria-label={r.favori ? 'Retirer des favoris' : 'Ajouter aux favoris'}>
-          <Star class={`size-5 ${r.favori ? 'fill-current' : ''}`} aria-hidden="true" />
+          <Heart class={`size-5 ${r.favori ? 'fill-current' : ''}`} aria-hidden="true" />
         </Button>
       </div>
       <p class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground">

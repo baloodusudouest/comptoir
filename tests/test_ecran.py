@@ -155,8 +155,79 @@ def test_pastilles_faisable_et_favori(navigateur, adresse, taille):
     assert faisables.first.get_by_text("Faisable avec ton bar").count() == 1
     page.goto(adresse + "/#/cocktails")
     daiquiri = page.locator("li").filter(has_text="Daïquiri de la maison").first
-    daiquiri.get_by_text("Favori", exact=True).wait_for()                        # le favori de la démonstration
+    coeur = daiquiri.get_by_role("button", name=re.compile("favori$"))
+    coeur.wait_for()
+    assert coeur.get_attribute("aria-pressed") == "true"                         # le favori de la démonstration
     assert daiquiri.get_by_text("Faisable avec ton bar").count() == 1
+    sans_debordement(page)
+    assert erreurs == []
+
+
+@pytest.mark.parametrize("taille", TAILLES)
+def test_coeur_sur_la_vignette(navigateur, adresse, taille):
+    """0.13.0 : le cœur met en favori depuis la liste, sans ouvrir la fiche ; gardé par le serveur ; remis comme avant."""
+    page, erreurs = ouvrir(navigateur, adresse, taille)
+    liste = page.locator("ul[aria-label='Faisables maintenant'] li")
+    carte = liste.filter(has=page.locator("button[aria-pressed=false]")).first
+    nom = carte.locator("p.carte-nom-petit").inner_text()
+    titre = carte.get_by_role("button").get_attribute("aria-label")
+    coeur = page.get_by_role("button", name=titre, exact=True)
+    adresse_avant = page.url
+    with page.expect_response(re.compile("/favori$")) as rep:
+        coeur.click()
+    assert rep.value.ok and coeur.get_attribute("aria-pressed") == "true"
+    assert page.url == adresse_avant                                             # la fiche ne s'est pas ouverte
+    assert page.locator("a button").count() == 0
+    boite = coeur.bounding_box()
+    image = carte.locator("a > div").first.bounding_box() if taille == "pc" else None
+    assert boite["width"] >= 40 and boite["height"] >= 40
+    if image:
+        assert image["y"] < boite["y"] and boite["y"] + boite["height"] <= image["y"] + image["height"] + 1
+    page.reload()
+    coeur.wait_for()
+    assert coeur.get_attribute("aria-pressed") == "true"                         # gardé par le serveur
+    page.get_by_role("button", name="Favoris", exact=True).click()
+    page.wait_for_timeout(150)
+    assert nom in [t.strip() for t in liste.locator("p.carte-nom-petit").all_inner_texts()]
+    with page.expect_response(re.compile("/favori$")):
+        coeur.click()                                                             # remis comme avant : quitte la liste filtrée
+    page.wait_for_function("(n) => ![...document.querySelectorAll(\"ul[aria-label='Faisables maintenant'] p.carte-nom-petit\")].some((p) => p.innerText === n)", arg=nom)
+    sans_debordement(page)
+    assert erreurs == []
+
+
+@pytest.mark.parametrize("taille", TAILLES)
+def test_coeur_refuse_par_le_serveur(navigateur, adresse, taille):
+    page, erreurs = ouvrir(navigateur, adresse, taille, routes={"/favori$": (500, {"detail": "Base illisible."})})
+    coeur = page.locator("ul[aria-label='Faisables maintenant'] button[aria-pressed=false]").first
+    titre = coeur.get_attribute("aria-label")
+    coeur.click()
+    page.get_by_role("alert").filter(has_text="Favori non enregistré : Base illisible.").wait_for()
+    assert page.get_by_role("button", name=titre, exact=True).get_attribute("aria-pressed") == "false"   # l'ancien état revient
+    assert erreurs == []
+
+
+@pytest.mark.parametrize("taille", TAILLES)
+def test_recherche_dans_cocktails(navigateur, adresse, taille):
+    """0.13.0 : recherche par nom, sans accent, gardée au retour d'une fiche, avec une phrase quand rien ne correspond."""
+    page, erreurs = ouvrir(navigateur, adresse, taille, "cocktails")
+    liste = page.locator("ul[aria-label=Recettes] li")
+    champ = page.get_by_role("searchbox", name="Chercher un cocktail")
+    champ.wait_for()
+    total = liste.count()
+    champ.fill("DAIQUIRI")
+    page.wait_for_timeout(150)
+    noms = liste.locator("p.carte-nom-petit").all_text_contents()
+    assert 0 < len(noms) < total and all("aïquiri" in n for n in noms)
+    liste.first.locator("a").click()
+    page.get_by_role("link", name="Retour").click()
+    champ.wait_for()
+    assert champ.input_value() == "DAIQUIRI" and liste.count() == len(noms)
+    champ.fill("zzz")
+    page.get_by_text("Aucun cocktail avec cette recherche et ces filtres.").wait_for()
+    champ.fill("")
+    page.wait_for_timeout(150)
+    assert liste.count() == total
     sans_debordement(page)
     assert erreurs == []
 

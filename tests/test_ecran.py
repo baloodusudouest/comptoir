@@ -727,6 +727,43 @@ def test_nouveau_lieu_dans_les_origines(navigateur, adresse, taille):
     page.close()
 
 
+def test_doseur_regle(navigateur, adresse):
+    """0.15.0 : gros côté 3 cl, petit côté 1,5 cl (plein ou à moitié) ; ≈ si ce n'est pas juste, vide si le doseur ne sert pas."""
+    source = (Path(__file__).parents[1] / "frontend/src/lib/doseur.js").read_text(encoding="utf-8").replace("export ", "")
+    page = navigateur.new_page()
+    attendus = {0.5: "", 0.75: "½ petit", 1: "≈ ½ petit", 1.5: "1 petit", 2: "≈ 1 petit + ½ petit", 3: "1 gros", 3.5: "≈ 1 gros + ½ petit",
+                4.5: "1 gros + 1 petit", 6: "2 gros", 18: "6 gros", 50: "verre mesureur"}
+    for cl, texte in attendus.items():
+        assert page.evaluate(f"() => {{ {source}\n return doseur({{ quantite: {cl}, unite: 'cl' }}) }}") == texte, cl
+    assert page.evaluate(f"() => {{ {source}\n return [doseur({{ quantite: 1, unite: 'shot' }}), doseur({{ quantite: 2, unite: 'trait' }}), doseur({{ quantite: null, unite: '' }})] }}") == ["1 gros", "", ""]
+    page.close()
+
+
+@pytest.mark.parametrize("taille", TAILLES)
+def test_doseur_fiche_et_preparer(navigateur, adresse, taille):
+    """0.15.0 : tableau de la fiche, repère recalculé avec le nombre de verres, repris dans Préparer."""
+    page, erreurs = ouvrir(navigateur, adresse, taille, "cocktails")
+    page.locator("ul[aria-label=Recettes] li").filter(has_text="Daïquiri de la maison").first.locator("a").click()
+    tableau = page.get_by_role("table")
+    tableau.wait_for()
+    assert tableau.get_by_role("columnheader").all_inner_texts() == ["Quantité", "Doseur", "Ingrédient"]
+    rhum = tableau.get_by_role("row").filter(has_text="rhum")
+    print(tableau.inner_text())
+    avant = rhum.get_by_role("cell").nth(1).inner_text()
+    assert "gros" in avant
+    page.get_by_role("button", name="Un verre de plus").click()
+    assert rhum.get_by_role("cell").nth(1).inner_text() != avant
+    sans_debordement(page)
+    page.screenshot(path=f"/tmp/doseur-{taille}.png", full_page=True)
+    deux = rhum.get_by_role("cell").nth(1).inner_text()
+    page.get_by_role("link", name="Préparer").click()
+    page.get_by_role("checkbox").filter(has_text="rhum").get_by_text(deux, exact=True).wait_for()
+    sans_debordement(page)
+    page.screenshot(path=f"/tmp/preparer-{taille}.png", full_page=True)
+    assert erreurs == []
+    page.close()
+
+
 @pytest.mark.parametrize("taille", TAILLES)
 def test_image_fabriquee_depuis_la_fiche(navigateur, adresse, taille):
     """0.14.0 : Générer, suivre, voir l'image (fiche et liste), basculer vers la photo du livre, retirer (remis comme avant)."""

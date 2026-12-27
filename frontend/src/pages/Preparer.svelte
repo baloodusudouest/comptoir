@@ -7,6 +7,7 @@
   import Check from '@lucide/svelte/icons/check'
   import { api } from '$lib/api.js'
   import { dose } from '$lib/donnees.svelte.js'
+  import { doseur } from '$lib/doseur.js'
   import { Button } from '$lib/components/ui/button/index.js'
   import Attente from '$lib/components/Attente.svelte'
   import Portions from '$lib/components/Portions.svelte'
@@ -102,6 +103,7 @@
                 <span class="min-w-0">
                   <span class="tabular-nums font-medium">{dose(l, facteur)}</span>
                   <span class={coches.has(i) ? 'line-through' : ''}>{l.nom || l.texte}</span>
+                  {#if doseur(l, facteur)}<span class="mt-0.5 block text-secondaire text-muted-foreground">{doseur(l, facteur)}</span>{/if}
                 </span>
               </Button>
             </li>

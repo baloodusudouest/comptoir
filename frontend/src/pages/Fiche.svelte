@@ -1,6 +1,6 @@
 <script>
   // Fiche d'un cocktail : le livre et la page du livre papier pour le retrouver sur l'étagère,
-  // la note du livre, les lieux, les ingrédients (ce qui manque en couleur de l'appli) recalculés pour N verres ou N litres, la préparation,
+  // la note du livre, les lieux, les ingrédients en tableau avec le repère du doseur (ce qui manque en couleur de l'appli), recalculés pour N verres ou N litres, la préparation,
   // le verre et la déco, puis ce que le livre en dit (avis, origine, variante, autre nom).
   import { onDestroy, onMount } from 'svelte'
   import ArrowLeft from '@lucide/svelte/icons/arrow-left'
@@ -10,6 +10,7 @@
   import Martini from '@lucide/svelte/icons/martini'
   import { api } from '$lib/api.js'
   import { recharger, dose } from '$lib/donnees.svelte.js'
+  import { doseur } from '$lib/doseur.js'
   import Portions from '$lib/components/Portions.svelte'
   import { Button } from '$lib/components/ui/button/index.js'
   import Vignette from '$lib/components/Vignette.svelte'
@@ -28,6 +29,7 @@
   let service = $derived((r?.infos ?? []).filter((i) => SERVICE.includes(i.nom)))
   let livre = $derived((r?.infos ?? []).filter((i) => !SERVICE.includes(i.nom)))
   let edition = $state(false)
+  let avecDoseur = $derived((r?.lignes ?? []).some((l) => doseur(l, facteur)))   // rien à mesurer : pas de colonne vide
 
   const sources = { livre: 'd\'après le livre', wikidata: 'd\'après Wikidata', regle: 'd\'après le nom', main: 'choisi à la main' }
 
@@ -151,18 +153,30 @@
           <h2 id="titre-ingredients" class="text-intertitre font-medium">Ingrédients</h2>
           <Portions lignes={r.lignes} bind:facteur bind:reglage />
         </div>
-        <ul class="mt-3 divide-y">
-          {#each r.lignes as l}
-            <li class="flex items-baseline gap-3 py-2.5">
-              <span class="w-24 shrink-0 text-right tabular-nums text-muted-foreground">{dose(l, facteur)}</span>
-              <span class={l.present || l.facultatif ? '' : 'text-app-texte'}>
-                {l.nom || l.texte}
-                {#if l.facultatif}<span class="text-secondaire text-muted-foreground"> (facultatif)</span>{/if}
-                {#if !l.present && !l.facultatif}<span class="sr-only"> (manque)</span>{/if}
-              </span>
-            </li>
-          {/each}
-        </ul>
+        <!-- Tableau (0.15.0) : quantité, repère du doseur, ingrédient -->
+        <table class="mt-3 w-full text-left">
+          <thead>
+            <tr class="border-b text-secondaire text-muted-foreground">
+              <th scope="col" class="py-2 pr-3 font-normal">Quantité</th>
+              {#if avecDoseur}<th scope="col" class="py-2 pr-3 font-normal">Doseur</th>{/if}
+              <th scope="col" class="py-2 font-normal">Ingrédient</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y">
+            {#each r.lignes as l}
+              <tr class="align-baseline">
+                <td class="py-2.5 pr-3 tabular-nums text-muted-foreground">{dose(l, facteur)}</td>
+                {#if avecDoseur}<td class="py-2.5 pr-3 tabular-nums">{#each (doseur(l, facteur) || '—').split(' + ') as part, i}{i ? ' + ' : ''}<span class="whitespace-nowrap">{part}</span>{/each}</td>{/if}
+                <td class={`py-2.5 ${l.present || l.facultatif ? '' : 'text-app-texte'}`}>
+                  {l.nom || l.texte}
+                  {#if l.facultatif}<span class="text-secondaire text-muted-foreground"> (facultatif)</span>{/if}
+                  {#if !l.present && !l.facultatif}<span class="sr-only"> (manque)</span>{/if}
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+        {#if avecDoseur}<p class="mt-2 text-petit text-muted-foreground">Doseur : gros côté 3 cl, petit côté 1,5 cl. ½ petit : le petit côté à moitié. ≈ : au plus proche.</p>{/if}
         {#if r.manque}<p class="mt-2 text-secondaire text-app-texte">{r.manque > 1 ? `Il manque ${r.manque} ingrédients.` : 'Il manque un ingrédient.'}</p>{/if}
       </section>
 

@@ -1,5 +1,18 @@
 # Journal des versions
 
+## 0.15.0 — 27 décembre 2026 (les ingrédients en tableau, avec le doseur)
+### Demande du propriétaire
+- Les quantités en tableau, avec le côté du doseur à utiliser, pour préparer plus vite.
+### Interface
+- Fiche : tableau « Quantité, Doseur, Ingrédient ». Doseur double sans trait, gros côté 3 cl et petit côté 1,5 cl : « 1 gros + 1 petit » pour 4,5 cl.
+- Le petit côté sert aussi à moitié (0,75 cl). La moitié du gros côté n'est pas proposée : c'est le petit côté plein.
+- Quantité qui ne tombe pas juste : la mesure la plus proche, précédée de « ≈ » ; la quantité exacte reste à côté. Rien quand l'écart dépasse un quart (0,5 cl) ou quand le doseur ne sert pas (traits, feuilles).
+- Au-delà de 18 cl : « verre mesureur ».
+- Le repère suit le nombre de verres ou de litres. Il est aussi sous chaque ingrédient dans Préparer.
+### Serveur
+- Rien ne change.
+- Jamais essayé sur la vraie installation.
+
 ## 0.14.0 — 27 décembre 2026 (une image peinte par le PC, sur un clic)
 ### Demande du propriétaire
 - Une image pour chaque cocktail, fabriquée par une IA d'après ses ingrédients. Première tranche : à la demande, depuis la fiche. La file de nuit, le contrôle automatique et l'extinction du PC viendront ensuite.

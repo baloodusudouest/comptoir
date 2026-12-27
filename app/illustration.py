@@ -1,0 +1,165 @@
+"""Illustration d'un cocktail (0.14.0) : ce que l'on demande au moteur d'images du PC, écrit par des règles, sans IA.
+
+Les règles vivent dans app/donnees/illustration.yaml. Le texte est en anglais (la langue du moteur) et ne décrit QUE ce
+qu'on veut voir : une négation (« sans cadre », « sans pied ») fait apparaître la chose (essais du 27/12/2026).
+
+`empreinte` reconnaît une recette par son nom et ce qui se voit, jamais par son numéro : un livre réimporté retrouve ses
+images, et corriger une quantité ne change rien. La version des règles n'en fait pas partie (gardée à côté de l'image).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
+
+import yaml
+
+from .ingredients import Arbre, normaliser
+
+FICHIER = Path(__file__).parent / "donnees" / "illustration.yaml"
+VERSION_REGLES = 1
+ELEMENTS_MAX = 4
+# Ordre de ce qu'on pose sur la table : ce qui fait reconnaître le cocktail d'abord
+ORDRE = {"jus": 0, "epices": 1, "garnitures": 2, "laitiers": 3, "sodas": 4, "liqueurs": 5, "sirops": 6}
+PRESENTS = {"poivre", "sel", "sucre"}           # « toujours là », mais jolis sur la table quand la recette les cite
+FORMES = [(r"zestes?|ecorces?|twist|pelures?", "peel"), (r"quartiers?", "wedge"), (r"rondelles?|roues?", "wheel"),
+          (r"tranches?|demi", "slice")]
+
+
+@dataclass(frozen=True)
+class Demande:
+    consigne: str
+    empreinte: str
+    couleur: str | None           # None : couleur inconnue, rien n'en est dit
+    verre: str
+    verre_du_livre: bool
+
+
+@lru_cache(maxsize=1)
+def regles() -> dict:
+    r = yaml.safe_load(FICHIER.read_text(encoding="utf-8"))
+    for v in r["verres"]:
+        v["re"] = re.compile(rf"\b({v['motif']})")
+    r["fruits"] = [(re.compile(rf"\b({m})\b"), un, table) for m, un, table in r["fruits"]]
+    r["decos"] = [(re.compile(m), texte) for m, texte in r["decos"]]
+    return r
+
+
+def _regle(arbre: Arbre, id_: str | None) -> dict:
+    """La règle d'un ingrédient ; une variante (ou un ingrédient ajouté dans l'appli) complète la sienne par celle du parent."""
+    n, trouve = arbre.noeuds.get(id_ or ""), {}
+    while n and n.niveau != "categorie":
+        trouve = {**regles()["ingredients"].get(n.id, {}), **trouve}
+        n = arbre.noeuds.get(n.parent) if n.parent else None
+    return trouve
+
+
+def _un(mot: str) -> str:
+    return f"{'an' if mot[0] in 'aeiou' else 'a'} {mot}"
+
+
+def _fruits(texte: str | None) -> list[str]:
+    """Les fruits entiers cités dans un texte, comme on les pose sur la table (« citron vert » n'est pas aussi un citron)."""
+    t, trouve = normaliser(texte or ""), []
+    for motif, _, table in regles()["fruits"]:
+        t, n = motif.subn(" ", t)
+        if n:
+            trouve.append(table)
+    return trouve
+
+
+def deco(texte: str) -> list[str]:
+    """« Zeste d'orange et feuille de menthe » → ["an orange peel", "a mint sprig"]. Ce qui n'est pas reconnu est tu."""
+    trouve: list[str] = []
+    for bout in map(normaliser, re.split(r"[,;+/.]| et | ou | puis | avec ", texte or "", flags=re.I)):
+        for motif, dit in regles()["decos"]:
+            if motif.search(bout):
+                trouve.append(dit)
+                break
+        else:
+            for motif, un, _ in regles()["fruits"]:
+                if motif.search(bout):
+                    forme = next((f for m, f in FORMES if re.search(rf"\b({m})\b", bout)), None)
+                    trouve.append(_un(f"{un} {forme}" if forme else un))
+                    break
+    return list(dict.fromkeys(trouve))[:2]
+
+
+def _verre(texte: str, petillant: bool) -> tuple[str, str, bool]:
+    r = regles()
+    t = normaliser(texte)
+    for v in r["verres"]:
+        if t and v["re"].search(t):
+            return v["id"], v["texte"], True
+    id_ = r["verre_petillant"] if petillant else r["verre_defaut"]
+    return id_, next(v["texte"] for v in r["verres"] if v["id"] == id_), False
+
+
+def _couleur(utiles: list[tuple[dict, dict]], inconnus: bool) -> str | None:
+    """La couleur la plus forte l'emporte, puis la plus grande quantité. Un ingrédient inconnu dans la recette : une couleur
+    faible ne prouve plus rien, on n'en dit rien plutôt que de se tromper."""
+    choix = [(r["couleur"][1], l.get("quantite") or 0, -i, r["couleur"][0]) for i, (l, r) in enumerate(utiles) if r.get("couleur")]
+    force, _, _, dite = max(choix) if choix else (0, 0, 0, "almost colourless")
+    if inconnus and force < 50:
+        return None
+    if any(r.get("cremeux") for _, r in utiles):
+        if force >= 80:
+            dite = "creamy light brown"
+        elif force < 45:
+            dite = "opaque creamy white"
+        elif not dite.startswith("creamy"):
+            dite = f"creamy {'' if 'pale' in dite else 'pastel '}{re.sub(r'^(cloudy|transparent|translucent|thick opaque|thick|very|deep|bright) ', '', dite)}"
+    if any(r.get("petillant") for _, r in utiles) and "beer" not in dite:
+        dite = f"sparkling {dite.removeprefix('transparent ')} with fine bubbles"
+    if any(r.get("mousse") for _, r in utiles):
+        dite += ", topped with a white foam"
+    return dite
+
+
+def preparer(titre: str, lignes: list[dict], infos: dict, arbre: Arbre) -> Demande | None:
+    """La demande pour une recette ; None si aucun ingrédient n'est connu (il n'y aurait rien à montrer).
+    `lignes` : {ingredient, nom, quantite, facultatif}."""
+    connues = [(l, _regle(arbre, l["ingredient"])) for l in lignes if l["ingredient"] in arbre.noeuds]
+    if not connues:
+        return None
+    noeud = lambda l: arbre.noeuds[l["ingredient"]]                                                        # noqa: E731
+    utiles = [(l, r) for l, r in connues if not l["facultatif"]]
+    inconnus = any(l["ingredient"] not in arbre.noeuds and not l["facultatif"] for l in lignes)
+    petillant = any(r.get("petillant") for _, r in utiles)
+    verre_id, verre, du_livre = _verre(infos.get("Verre", ""), petillant)
+    couleur = _couleur(utiles, inconnus)
+    # Ce qui se pose sur la table : fruits et herbes d'abord, dans l'ordre de la recette
+    visibles = [(ORDRE.get(noeud(l).categorie, 9), i, r["voir"]) for i, (l, r) in enumerate(connues)
+                if r.get("voir") and (not noeud(l).toujours_la or l["ingredient"] in PRESENTS)]
+    for i, l in enumerate(lignes):              # « zeste d'orange » en ligne d'ingrédient : le fruit se pose aussi
+        if l["ingredient"] in ("zeste", "rondelle"):
+            visibles += [(ORDRE["garnitures"], i, f) for f in _fruits(l["nom"])]
+        elif l["ingredient"] == "fruits-rouges" and _fruits(l["nom"]):      # « fraises » : des fraises, pas un mélange
+            visibles = [v for v in visibles if v[1] != i] + [(0, i, _fruits(l["nom"])[0])]
+    visibles += [(8, i, f) for i, f in enumerate(_fruits(infos.get("Déco", "")))]       # le fruit de la déco, s'il reste de la place
+    elements = list(dict.fromkeys(v for _, _, v in sorted(visibles)))[:ELEMENTS_MAX]
+    decore = deco(infos.get("Déco", "")) or deco(", ".join(l["nom"] or "" for l in lignes if l["ingredient"] in ("zeste", "rondelle", "cerise", "olive")))
+    # Une seule bouteille : le spiritueux, sinon le vin, sinon la liqueur
+    bouteille = None
+    for categorie in ("spiritueux", "vins", "liqueurs"):
+        bouteille = bouteille or next((r["bouteille"] for l, r in utiles if noeud(l).categorie == categorie and r.get("bouteille")), None)
+
+    p = [f"Gouache painted illustration of one cocktail in {verre}."]
+    if couleur:
+        p.append(f"The drink inside the glass is {couleur}.")
+    if decore:
+        p.append(f"Garnished with {' and '.join(decore)}.")
+    if elements:
+        p.append(f"Around the glass on the table: {', '.join(elements)}.")
+    p.append(f"Behind the glass, one plain glass bottle of {bouteille} with a blank label." if bouteille
+             else "No bottle anywhere in the picture.")
+    # Phrase de fin telle qu'essayée le 27/12/2026 (formulation A) : ne pas la retoucher sans un nouvel essai
+    p.append("Exactly one cocktail glass, centred, square composition. No people, no hands, no text, no letters, no logo. "
+             "Dark warm brown background, visible brush strokes, rich colours, simple shapes, vintage cocktail book illustration.")
+    identite = {"nom": normaliser(titre), "ingredients": sorted({l["ingredient"] for l, _ in connues if not noeud(l).toujours_la}),
+                "verre": verre_id, "deco": decore}
+    empreinte = hashlib.sha256(json.dumps(identite, sort_keys=True).encode()).hexdigest()[:20]
+    return Demande(" ".join(p), empreinte, couleur, verre_id, du_livre)

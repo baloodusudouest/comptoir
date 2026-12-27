@@ -13,6 +13,7 @@ ANNEAU_CLE (jamais à MAISON_JETON), voir la section « fiches Connexion ».
 (reprise sans perte, ligne par ligne), /api/etat (dossier de données essayé au démarrage puis chaque heure, tuile « À traiter »
 si l'écriture est refusée), /api/changelog, même origine exigée sur toute écriture, les livres EPUB en fiche « source » de
 Connexion, la recherche d'origine en réglage de la fiche Wikidata. Anciennes routes /api/sources et /api/journal retirées.
+0.14.0 : illustration d'un cocktail fabriquée par le PC, sur un clic (illustration.py : ce qu'on demande ; images_pc.py : l'appel).
 """
 from __future__ import annotations
 
@@ -32,11 +33,12 @@ import httpx
 from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 
-from . import __version__, epub, journal as historique, maison, mistral
+from . import __version__, epub, illustration, journal as historique, maison, mistral
 from .auth import COMMUN, DUREE, Sessions, en_https
 from .base import Base, instant_precis, maintenant
 from .calcul import Bar, calculer, manquants
 from .config import APPLI, EXCLUS_SAUVEGARDE, REGLAGES, REGLAGES_SECRETS, REPRISES, Config, charger
+from .images_pc import ErreurImage, Illustrateur, MoteurPC
 from .ingredients import Arbre, lire_ligne, normaliser, rapprocher
 from .lieux import ENTETES as ENTETES_WIKIDATA, Insituable, Lieux, PasUnLieu, situer
 from .travail import Travail
@@ -116,7 +118,7 @@ async def surveiller_donnees(dormir=asyncio.sleep, tours: int | None = None) -> 
 @asynccontextmanager
 async def cycle(app: FastAPI):
     cfg: Config = ETAT.get("cfg") or charger()
-    for d in ("", "livres", "photos"):
+    for d in ("", "livres", "photos", "illustrations"):
         (cfg.data / d).mkdir(parents=True, exist_ok=True)
     base = Base(cfg.data)
     # 0.11.0 : le Journal commun s'ouvre d'abord (les reprises y laissent une ligne). Base du journal illisible : l'appli
@@ -140,6 +142,9 @@ async def cycle(app: FastAPI):
     recharger_arbre()
     travail = Travail(base, ETAT["lieux"], cfg, reglages, ETAT.get("client_wikidata"), noter=_noter)
     ETAT["travail"] = travail
+    ETAT["images"] = Illustrateur(base, cfg.data / "illustrations",
+                                  MoteurPC(cfg.images_url, cfg.images_url_secours, cfg.images_cle, ETAT.get("client_images")),
+                                  _noter, maintenant, _demande_illustration)
     if cfg.travail_auto:
         travail.demarrer()
     maison.TACHES.declarer(TACHE_IMPORT, type="demande")
@@ -249,7 +254,7 @@ def sante(request: Request):
 def session(request: Request):
     cfg: Config = ETAT["cfg"]
     return {"connecte": ETAT["sessions"].connecte(request.cookies), "version": __version__,
-            "mistral": bool(cfg.mistral_cle), "recherche_web": R().get("recherche_web") if "reglages" in ETAT else True}
+            "mistral": bool(cfg.mistral_cle), "images": bool(cfg.images_url), "recherche_web": R().get("recherche_web") if "reglages" in ETAT else True}
 
 
 @app.post("/api/connexion")
@@ -882,6 +887,7 @@ def _importer(contenu: bytes, nom: str, remplace: int | None = None):
     for rid, image in photos:
         if epub.ecrire_photo(lu.images[image], cfg.data / "photos" / f"{rid}.webp"):
             B().ecrire("UPDATE recette SET photo = 1 WHERE id = ?", rid)
+    _relier_illustrations(livre_id)
     a_verifier = sum(1 for r in lu.recettes if r.confiance < SEUIL_CONFIANCE)
     if ancien:
         _noter("effacement", f"Livre « {ancien['titre']} » relu à neuf : l'ancienne lecture est effacée"
@@ -968,7 +974,7 @@ def exporter_livre(livre_id: int):
 
 def _resume(r: dict, lignes: list[dict], lieux_r: list[dict], favoris: set[int]) -> dict:
     return {"id": r["id"], "titre": r["titre"], "livre": r["livre"], "livre_id": r["livre_id"],
-            "pages": epub.texte_pages(r), "photo": bool(r["photo"]), "favori": r["id"] in favoris, "note": r["note"],
+            "pages": epub.texte_pages(r), "photo": bool(r["photo"]), "illustration": r["illustration"], "favori": r["id"] in favoris, "note": r["note"],
             "etat": r["etat"], "sans_alcool": _sans_alcool(lignes), "base": _base_alcool(lignes),
             "evoque": [x["lieu"] for x in lieux_r if x["sorte"] == "evoque"],
             "cree_a": [x["lieu"] for x in lieux_r if x["sorte"] == "cree_a"]}
@@ -1010,7 +1016,7 @@ def recette(recette_id: int):
     lieux_r = [{"lieu": x["lieu"], "sorte": x["sorte"], "source": x["source"], "preuve": x["preuve"],
                 "chemin": lieux.chemin(x["lieu"])} for x in B().lire("SELECT * FROM lieu_recette WHERE recette_id = ?", recette_id)]
     return {"id": r["id"], "titre": r["titre"], "livre": r["livre"], "livre_id": r["livre_id"], "pages": epub.texte_pages(r),
-            "photo": bool(r["photo"]), "chapeau": r["chapeau"], "etapes": json.loads(r["etapes"]), "lignes": sorties,
+            "photo": bool(r["photo"]), "illustration": r["illustration"], "fabrication": ETAT["images"].etat(recette_id), "chapeau": r["chapeau"], "etapes": json.loads(r["etapes"]), "lignes": sorties,
             "lieux": lieux_r, "favori": bool(B().un("SELECT 1 x FROM favori WHERE recette_id = ?", recette_id)),
             "etat": r["etat"], "source": r["source"], "texte_original": r["texte_original"],
             "infos": [{"nom": k, "texte": v} for k, v in json.loads(r["infos"] or "{}").items()], "note": r["note"],
@@ -1034,6 +1040,83 @@ def photo(recette_id: int):
     if not r["photo"] or not chemin.is_file():
         raise HTTPException(404, "Pas de photo.")
     return FileResponse(chemin, media_type="image/webp", headers={"Cache-Control": "private, max-age=86400"})
+
+
+# ================================================================ illustration fabriquée par le PC (0.14.0)
+
+def _demande_illustration(recette_id: int) -> illustration.Demande | None:
+    """Ce qu'on demanderait au PC pour cette recette, telle qu'elle est maintenant ; None : recette partie, ou aucun ingrédient connu."""
+    r = B().un("SELECT titre, infos FROM recette WHERE id = ?", recette_id)
+    if not r:
+        return None
+    lignes = B().lire("SELECT ingredient, nom, quantite, facultatif FROM ligne WHERE recette_id = ? ORDER BY ordre", recette_id)
+    return illustration.preparer(r["titre"], lignes, json.loads(r["infos"] or "{}"), ETAT["arbre"])
+
+
+def _relier_illustrations(livre_id: int) -> int:
+    """Après un import : chaque recette retrouve l'image déjà fabriquée pour le même nom et les mêmes ingrédients."""
+    connues = {i["empreinte"]: i["nom"] for i in B().lire("SELECT empreinte, nom FROM illustration")}
+    trouvees = []
+    for r in B().lire("SELECT id FROM recette WHERE livre_id = ?", livre_id) if connues else []:
+        d = _demande_illustration(r["id"])
+        if d and d.empreinte in connues:
+            trouvees.append((connues[d.empreinte], r["id"]))
+    with B().transaction() as cnx:
+        cnx.executemany("UPDATE recette SET illustration = ? WHERE id = ?", trouvees)
+    return len(trouvees)
+
+
+@app.get("/api/recettes/{recette_id}/illustration")
+def etat_illustration(recette_id: int):
+    """Suivi de la fabrication, relu par la fiche toutes les 3 s."""
+    r = _recette(recette_id)
+    return {"illustration": r["illustration"], "fabrication": ETAT["images"].etat(recette_id)}
+
+
+@app.post("/api/recettes/{recette_id}/illustration", status_code=202)
+def fabriquer_illustration(recette_id: int):
+    """« Générer » ou « Refaire » : met l'image en route et répond aussitôt. L'ancienne image reste montrée pendant ce temps."""
+    r = _recette(recette_id)
+    if not ETAT["cfg"].images_url:
+        raise HTTPException(409, "Le moteur d'images du PC n'est pas réglé dans la stack.")
+    d = _demande_illustration(recette_id)
+    if d is None:
+        raise HTTPException(409, "Aucun ingrédient de cette recette n'est reconnu : corrige-la d'abord.")
+    try:
+        ETAT["images"].demander(recette_id, d, r["titre"])
+    except ErreurImage as e:
+        raise HTTPException(429, str(e))
+    return etat_illustration(recette_id)
+
+
+@app.delete("/api/recettes/{recette_id}/illustration")
+def retirer_illustration(recette_id: int):
+    """« Retirer » : la recette retrouve la photo du livre ou son initiale. Le fichier part avec la dernière recette qui le montre."""
+    r = _recette(recette_id)
+    nom = r["illustration"]
+    ETAT["images"].oublier(recette_id)
+    if nom:
+        with B().transaction() as cnx:
+            cnx.execute("UPDATE recette SET illustration = NULL WHERE id = ?", (recette_id,))
+            reste = cnx.execute("SELECT 1 FROM recette WHERE illustration = ? LIMIT 1", (nom,)).fetchone()
+            if not reste:
+                cnx.execute("DELETE FROM illustration WHERE nom = ?", (nom,))
+        if not reste:
+            (ETAT["cfg"].data / "illustrations" / f"{nom}.webp").unlink(missing_ok=True)
+        _noter("illustration", f"« {r['titre']} » : image fabriquée retirée.", "ecran", service="images")
+    return etat_illustration(recette_id)
+
+
+NOM_ILLUSTRATION = re.compile(r"^[0-9a-f]{20}-\d{1,10}$")
+
+
+@app.get("/api/illustrations/{nom}")
+def fichier_illustration(nom: str):
+    chemin = ETAT["cfg"].data / "illustrations" / f"{nom}.webp"
+    if not NOM_ILLUSTRATION.match(nom) or not chemin.is_file():
+        raise HTTPException(404, "Pas d'image.")
+    # Une image refaite change de nom : celle-ci ne changera jamais
+    return FileResponse(chemin, media_type="image/webp", headers={"Cache-Control": "private, max-age=31536000, immutable"})
 
 
 @app.put("/api/recettes/{recette_id}")
@@ -1479,6 +1562,10 @@ TEXTES_SOURCES = {
                 "lit": "Le texte d'une seule recette, celle que tu lui envoies depuis À traiter.",
                 "ecrit": "Rien : sa proposition attend que tu la valides ou la corriges.",
                 "reglage": "COMPTOIR_MISTRAL_CLE"},
+    "images": {"role": "Fabrique l'image d'un cocktail sur ton clic, avec la carte graphique du PC. PC éteint : rien ne part.",
+               "lit": "Une phrase en anglais : le verre, la couleur, les fruits et l'alcool du cocktail. Ni le livre, ni sa photo.",
+               "ecrit": "Rien sur le PC. L'image rendue est gardée dans le dossier de données de Comptoir.",
+               "reglage": "COMPTOIR_IMAGES_URL"},
     "livres": {"lit": "Les livres de cocktails que tu déposes en EPUB : le texte de chaque recette, ses pages du livre papier, "
                       "sa photo. Un livre protégé par DRM ne se lit pas.",
                "ecrit": "Rien chez un autre service. Les livres restent dans le dossier de données de Comptoir ; en supprimer un "
@@ -1506,6 +1593,17 @@ def _essai_mistral() -> tuple[bool, str]:
     if r.status_code in (401, 403):
         return False, "Mistral refuse la clé."
     return r.status_code == 200, "Mistral répond et accepte la clé." if r.status_code == 200 else f"Mistral a répondu {r.status_code}."
+
+
+def _essai_images() -> tuple[bool, str]:
+    """Le PC répond-il, et accepte-t-il la clé ? Aucune image n'est demandée (la carte graphique ne travaille pas)."""
+    moteur = ETAT["images"].moteur
+    moteur._gardee = None                       # « Vérifier » essaie vraiment, sans l'adresse gardée
+    try:
+        moteur.contacter()
+    except ErreurImage as e:
+        return False, str(e)
+    return True, "Le moteur d'images du PC répond."
 
 
 # ================================================================ fiches « Connexion » (0.8.0, contrat 3, socle 0.11.0)
@@ -1541,6 +1639,11 @@ SERVICES.ajouter(
     lit=TEXTES_SOURCES["mistral"]["lit"], ecrit=TEXTES_SOURCES["mistral"]["ecrit"],
     regle=lambda: bool(ETAT["cfg"].mistral_cle), reglage=TEXTES_SOURCES["mistral"]["reglage"],
     essai=_essai_mistral, guide={"note": TEXTES_SOURCES["mistral"]["role"]})
+SERVICES.ajouter(
+    "images", "Images du PC",
+    lit=TEXTES_SOURCES["images"]["lit"], ecrit=TEXTES_SOURCES["images"]["ecrit"],
+    regle=lambda: bool(ETAT["cfg"].images_url), reglage=TEXTES_SOURCES["images"]["reglage"],
+    essai=_essai_images, guide={"note": TEXTES_SOURCES["images"]["role"]})
 SERVICES.ajouter(
     "livres", "Livres de cocktails", genre="source",
     lit=TEXTES_SOURCES["livres"]["lit"], ecrit=TEXTES_SOURCES["livres"]["ecrit"],

@@ -67,6 +67,15 @@ def ouvrir(navigateur, adresse, taille, page_hash=None, routes=None):
     return page, erreurs
 
 
+def ouvrir_fiche(page, nom):
+    """Connexion, quatre services et plus (0.14.0) : des tuiles, la fiche s'ouvre d'un clic (règle commune du socle)."""
+    tuile = page.locator("button[aria-controls=fiche-ouverte]").filter(has_text=nom)
+    tuile.wait_for()
+    if tuile.get_attribute("aria-expanded") != "true":
+        tuile.click()
+    return page.locator("article", has=page.get_by_role("heading", name=nom))
+
+
 def sans_debordement(page):
     assert not page.evaluate("document.documentElement.scrollWidth > window.innerWidth + 1")
 
@@ -305,20 +314,23 @@ def test_equivalence_ajoutee_puis_retiree_au_journal(navigateur, adresse, taille
 
 @pytest.mark.parametrize("taille", TAILLES)
 def test_connexion_des_services(navigateur, adresse, taille):
-    """0.11.0 : écran commun (contrat 3) — trois fiches dépliées : Wikidata, Mistral et les livres (un fichier importé)."""
+    """0.11.0 : écran commun (contrat 3) — quatre tuiles : Wikidata, Mistral, les images du PC et les livres (un fichier importé)."""
     page, erreurs = ouvrir(navigateur, adresse, taille, "connexion")
     page.get_by_role("heading", name="Connexion", level=1).wait_for()
-    wikidata = page.locator("article", has=page.get_by_role("heading", name="Wikidata"))
-    mistral = page.locator("article", has=page.get_by_role("heading", name="Mistral"))
-    livres = page.locator("article", has=page.get_by_role("heading", name="Livres de cocktails"))
+    wikidata = ouvrir_fiche(page, "Wikidata")
     wikidata.get_by_text("Ce qui est écrit").wait_for()
     wikidata.get_by_text("Rien chez Wikidata").wait_for()
-    mistral.get_by_text("Le texte d'une seule recette").wait_for()
     wikidata.get_by_role("button", name="Vérifier").click()
     wikidata.get_by_text("Wikidata répond.").wait_for()                         # le faux Wikidata de la démonstration
     wikidata.get_by_text("Répond", exact=True).wait_for()
+    mistral = ouvrir_fiche(page, "Mistral")
+    mistral.get_by_text("Le texte d'une seule recette").wait_for()
     assert mistral.get_by_text("Relié", exact=True).is_visible()                 # pas essayé : seul Wikidata l'a été
+    images = ouvrir_fiche(page, "Images du PC")
+    images.get_by_role("button", name="Vérifier").click()
+    images.get_by_text("Le moteur d'images du PC répond.").wait_for()
     # Les livres sont un fichier importé : leur contenu et leur date, jamais « Vérifier »
+    livres = ouvrir_fiche(page, "Livres de cocktails")
     livres.get_by_text("3 livres", exact=False).wait_for()
     assert livres.get_by_role("button", name="Vérifier").count() == 0
     assert not re.search(r"\d{4}-\d{2}-\d{2}T", livres.inner_text())
@@ -330,12 +342,14 @@ def test_connexion_des_services(navigateur, adresse, taille):
 def test_connexion_livres_gestes_et_reglage_du_lien(navigateur, adresse, taille):
     """Sous les fiches : Importer, Exporter, Supprimer maintenu pour les livres ; le réglage de Wikidata avec son Enregistrer."""
     page, erreurs = ouvrir(navigateur, adresse, taille, "connexion")
+    ouvrir_fiche(page, "Livres de cocktails")
     liste = page.locator("ul[aria-label='Livres importés']")
     liste.get_by_text("Cocktails du port", exact=True).wait_for()
     assert page.get_by_role("button", name="Importer", exact=True).count() == 1
     exporter = liste.get_by_role("link", name="Exporter Cocktails du port")
     assert exporter.get_attribute("href").endswith("/fichier")
     assert liste.get_by_role("button", name="Supprimer").count() >= 1             # pas cliqué : le serveur est partagé
+    ouvrir_fiche(page, "Wikidata")
     interrupteur = page.get_by_role("switch", name="Recherche d'origine dans Wikidata")
     assert interrupteur.get_attribute("aria-checked") == "true"
     enregistrer = page.locator("form[aria-label^='Réglage'] button[type=submit]")
@@ -383,6 +397,7 @@ def test_redeposer_un_livre_deja_importe(navigateur, adresse, taille, tmp_path):
     fichier = tmp_path / "cocktails-du-port.epub"
     fichier.write_bytes(livre_scriptorium())
     page, erreurs = ouvrir(navigateur, adresse, taille, "connexion")
+    ouvrir_fiche(page, "Livres de cocktails")
     page.locator("input[type=file]").wait_for(state="attached")
     page.locator("input[type=file]").set_input_files(str(fichier))
     page.get_by_text("Ce livre est déjà importé").wait_for()
@@ -710,3 +725,34 @@ def test_nouveau_lieu_dans_les_origines(navigateur, adresse, taille):
         await fetch(`/api/journal/${l.id}/annuler`, { method: 'POST' }) }""")
     assert erreurs == []
     page.close()
+
+
+@pytest.mark.parametrize("taille", TAILLES)
+def test_image_fabriquee_depuis_la_fiche(navigateur, adresse, taille):
+    """0.14.0 : Générer, suivre, voir l'image (fiche et liste), basculer vers la photo du livre, retirer (remis comme avant)."""
+    page, erreurs = ouvrir(navigateur, adresse, taille, "cocktails")
+    page.locator("ul[aria-label=Recettes] li").filter(has_text="Daïquiri de la maison").first.locator("a").click()   # a une photo du livre
+    image = page.locator("article img").first
+    page.get_by_role("button", name="Générer une image").wait_for()
+    assert "/api/photos/" in image.get_attribute("src")
+    page.get_by_role("button", name="Générer une image").click()
+    page.get_by_role("status").filter(has_text="Le PC peint l'image").wait_for()
+    page.get_by_role("button", name="Image générée").wait_for(timeout=15000)
+    assert "/api/illustrations/" in image.get_attribute("src")
+    assert page.evaluate("document.querySelector('article img').naturalWidth") == 768
+    page.get_by_role("button", name="Photo du livre").click()
+    assert "/api/photos/" in image.get_attribute("src")
+    sans_debordement(page)
+    page.goto(adresse + "/#/cocktails")
+    vignette = page.locator("ul[aria-label=Recettes] li").filter(has_text="Daïquiri de la maison").first
+    vignette.locator("img[src*='/api/illustrations/']").wait_for()
+    vignette.locator("a").click()
+    page.get_by_role("button", name="Refaire l'image").wait_for()
+    retirer = page.get_by_role("button", name="Retirer l'image")
+    retirer.focus()
+    page.keyboard.down("Enter")
+    page.wait_for_timeout(1800)
+    page.keyboard.up("Enter")
+    page.get_by_role("button", name="Générer une image").wait_for()
+    assert "/api/photos/" in image.get_attribute("src")
+    assert erreurs == []

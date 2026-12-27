@@ -14,10 +14,14 @@ services:
       - MAISON_JETON=${MAISON_JETON:-}           # jeton commun : ouvre /externe/sauvegarde à l'Anneau et lit ses sauvegardes ; vide : porte fermée
       - ANNEAU_CLE=${ANNEAU_CLE:-}                         # contrat 3 : l'Anneau lit les fiches « Connexion » ; vide = porte fermée
       - COMPTOIR_MISTRAL_CLE=${COMPTOIR_MISTRAL_CLE:-}         # facultatif : relire une recette mal découpée, sur un clic
+      # 0.14 : images des cocktails fabriquées par le PC (sd-server, voir pc/images-du-pc.ps1) ; URL vide : pas de bouton « Générer »
+      - COMPTOIR_IMAGES_URL=${COMPTOIR_IMAGES_URL:-}                   # http://<PC par le Wi-Fi>:8368
+      - COMPTOIR_IMAGES_URL_SECOURS=${COMPTOIR_IMAGES_URL_SECOURS:-}   # le même PC par le câble, seulement si le Wi-Fi ne répond pas
+      - COMPTOIR_IMAGES_CLE=${COMPTOIR_IMAGES_CLE:-}                   # clé écrite par pc/images-du-pc.ps1
       # 0.6 : la recherche d'origine dans Wikidata se règle dans Comptoir (Réglages). L'ancienne ligne
       # COMPTOIR_RECHERCHE_WEB est reprise une seule fois, au premier démarrage de la 0.6, puis n'est plus lue :
       # elle peut quitter la stack ensuite.
     volumes:
-      - ${COMPTOIR_DATA_DIR}:/data               # comptoir.db, reglages.json, livres/ (les EPUB déposés), photos/
+      - ${COMPTOIR_DATA_DIR}:/data               # comptoir.db, reglages.json, livres/ (les EPUB déposés), photos/, illustrations/
     labels:
       - "com.centurylinklabs.watchtower.enable=false"

@@ -1,7 +1,9 @@
-"""Un Comptoir de test : dossier temporaire, pas de tâche de fond, faux Wikidata et faux Mistral."""
+"""Un Comptoir de test : dossier temporaire, pas de tâche de fond, faux Wikidata, faux Mistral et faux PC d'images."""
 from __future__ import annotations
 
+import base64
 import json
+from io import BytesIO
 
 import httpx
 import pytest
@@ -60,9 +62,43 @@ class FauxMistral:
         return httpx.Response(self.statut, json={"choices": [{"message": {"content": json.dumps(self.reponse)}}]})
 
 
+class FauxPC:
+    """Imite sd-server (GET /v1/models, POST /sdapi/v1/txt2img), clé comprise. `cadres` : nombre d'images à rendre d'abord avec un
+    cadre blanc ; `injoignables` : hôtes éteints ; `bloque` : un Event qui retient l'image."""
+
+    CLE = "cle-du-pc-de-test"
+
+    def __init__(self):
+        self.demandes: list[httpx.Request] = []
+        self.cadres, self.statut, self.injoignables, self.bloque, self.brut = 0, 200, set(), None, None
+
+    def images(self) -> list[dict]:
+        return [json.loads(d.content) for d in self.demandes if d.url.path == "/sdapi/v1/txt2img"]
+
+    def __call__(self, requete: httpx.Request) -> httpx.Response:
+        self.demandes.append(requete)
+        if requete.url.host in self.injoignables:
+            raise httpx.ConnectError("éteint", request=requete)
+        if requete.headers.get("authorization") != f"Bearer {self.CLE}":
+            return httpx.Response(401, json={"error": "unauthorized"})
+        if requete.url.path == "/v1/models":
+            return httpx.Response(200, json={"data": [{"id": "sd-cpp-local"}]})
+        if self.bloque:
+            self.bloque.wait(10)
+        if self.statut != 200:
+            return httpx.Response(self.statut, json={"error": "panne"})
+        from PIL import Image, ImageDraw
+        im = Image.new("RGB", (768, 768), "white" if self.cadres > 0 else (70, 40, 30))
+        ImageDraw.Draw(im).ellipse((250, 200, 520, 560), fill=(200, 40, 40))
+        self.cadres -= 1
+        tampon = BytesIO()
+        im.save(tampon, "PNG")
+        return httpx.Response(200, json={"images": [self.brut or base64.b64encode(tampon.getvalue()).decode()]})
+
+
 @pytest.fixture
 def faux():
-    return {"wikidata": FauxWikidata(), "mistral": FauxMistral()}
+    return {"wikidata": FauxWikidata(), "mistral": FauxMistral(), "pc": FauxPC()}
 
 
 def fabriquer_client(tmp_path, faux, **reglages):
@@ -75,6 +111,8 @@ def fabriquer_client(tmp_path, faux, **reglages):
     main.ETAT["cfg"] = Config(password=MDP, data=tmp_path / "data", static=tmp_path / "static", attente_connexion=False,
                               travail_auto=False, mistral_cle=reglages.pop("mistral_cle", "cle-de-test"),
                               wikidata_url="https://wikidata.test/w/api.php", **reglages)
+    if "pc" in faux:
+        main.ETAT["client_images"] = httpx.Client(transport=httpx.MockTransport(faux["pc"]))
     main.ETAT["client_wikidata"] = httpx.Client(transport=httpx.MockTransport(faux["wikidata"]))
     main.ETAT["client_mistral"] = httpx.Client(transport=httpx.MockTransport(faux["mistral"]))
     return TestClient(main.app)

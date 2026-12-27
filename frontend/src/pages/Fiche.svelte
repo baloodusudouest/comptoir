@@ -2,9 +2,11 @@
   // Fiche d'un cocktail : le livre et la page du livre papier pour le retrouver sur l'étagère,
   // la note du livre, les lieux, les ingrédients (ce qui manque en couleur de l'appli) recalculés pour N verres ou N litres, la préparation,
   // le verre et la déco, puis ce que le livre en dit (avis, origine, variante, autre nom).
-  import { onMount } from 'svelte'
+  import { onDestroy, onMount } from 'svelte'
   import ArrowLeft from '@lucide/svelte/icons/arrow-left'
   import Heart from '@lucide/svelte/icons/heart'
+  import Image from '@lucide/svelte/icons/image'
+  import RefreshCw from '@lucide/svelte/icons/refresh-cw'
   import Martini from '@lucide/svelte/icons/martini'
   import { api } from '$lib/api.js'
   import { recharger, dose } from '$lib/donnees.svelte.js'
@@ -12,6 +14,7 @@
   import { Button } from '$lib/components/ui/button/index.js'
   import Vignette from '$lib/components/Vignette.svelte'
   import Attente from '$lib/components/Attente.svelte'
+  import BoutonMaintenu from '$lib/components/BoutonMaintenu.svelte'
   import Editeur from '$lib/components/Editeur.svelte'
 
   let { id, session } = $props()
@@ -41,7 +44,34 @@
     await recharger()
     location.hash = '#/cocktails'
   }
-  onMount(charger)
+
+  // ---------------------------------------------------------------- image fabriquée par le PC (0.14.0)
+  // Le serveur la met en route et répond aussitôt ; la fiche relit l'état toutes les 3 s. L'ancienne image reste montrée.
+  let vue = $state('image')                    // image, livre : quand les deux existent
+  let messageImage = $state('')
+  let minuterie = null
+  let enFabrication = $derived(['attente', 'en_cours'].includes(r?.fabrication?.etat))
+  function recevoir(x) {
+    const nouvelle = x.illustration !== r.illustration
+    r.illustration = x.illustration
+    r.fabrication = x.fabrication
+    if (nouvelle) recharger()                  // les listes montrent la même image
+    clearTimeout(minuterie)
+    if (enFabrication) minuterie = setTimeout(suivre, 3000)
+  }
+  async function suivre() {
+    try { recevoir(await api.get(`/api/recettes/${id}/illustration`)) } catch { if (enFabrication) minuterie = setTimeout(suivre, 10000) }
+  }
+  async function fabriquer() {
+    messageImage = ''
+    try { recevoir(await api.post(`/api/recettes/${id}/illustration`)); vue = 'image' } catch (e) { messageImage = e.message }
+  }
+  async function retirer() {
+    messageImage = ''
+    try { recevoir(await api.del(`/api/recettes/${id}/illustration`)) } catch (e) { messageImage = e.message }
+  }
+  onDestroy(() => clearTimeout(minuterie))
+  onMount(async () => { await charger(); if (enFabrication) suivre() })
 </script>
 
 <a href="#/cocktails" onclick={(e) => { if (history.length > 1) { e.preventDefault(); history.back() } }}
@@ -60,7 +90,30 @@
 {:else if r}
   <article data-bloc class="grid gap-8 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] md:gap-12">
     <div class="min-w-0">
-      <Vignette recette={r} taille="lg" />
+      <Vignette recette={vue === 'livre' && r.photo ? { ...r, illustration: null } : r} taille="lg" />
+      {#if r.illustration && r.photo}
+        <div class="mt-3 flex flex-wrap gap-2" role="group" aria-label="Image montrée">
+          <Button variant="outline" class="rounded-full" aria-pressed={vue === 'image'} onclick={() => (vue = 'image')}>Image générée</Button>
+          <Button variant="outline" class="rounded-full" aria-pressed={vue === 'livre'} onclick={() => (vue = 'livre')}>Photo du livre</Button>
+        </div>
+      {:else if r.illustration}
+        <p class="mt-3 text-petit text-muted-foreground">Image générée d'après les ingrédients.</p>
+      {/if}
+      {#if enFabrication}
+        <p class="mt-3 text-secondaire text-muted-foreground" role="status">{r.fabrication.etat === 'attente' ? 'Une autre image est en cours, celle-ci suit.' : 'Le PC peint l\'image, environ 1 minute. Tu peux quitter la fiche.'}</p>
+      {:else if session.images}
+        <div class="mt-3 flex flex-wrap gap-2">
+          {#if r.illustration}
+            <Button variant="relancer" onclick={fabriquer}><RefreshCw class="size-4" aria-hidden="true" /> Refaire l'image</Button>
+            <BoutonMaintenu forme="bouton" nom="Retirer l'image" onconfirme={retirer} />
+          {:else}
+            <Button variant="outline" onclick={fabriquer}><Image class="size-4" aria-hidden="true" /> Générer une image</Button>
+          {/if}
+        </div>
+      {/if}
+      {#if messageImage || r.fabrication?.etat === 'erreur'}
+        <p class="mt-2 text-secondaire text-destructive" role="alert">{messageImage || r.fabrication.message}</p>
+      {/if}
     </div>
     <div class="min-w-0">
       <div class="flex items-start justify-between gap-4">

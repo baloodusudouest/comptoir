@@ -1,6 +1,7 @@
 """Base SQLite de Comptoir.
 
-Fichiers : <data>/comptoir.db, <data>/livres/<id>.epub (le livre déposé), <data>/photos/<recette>.webp.
+Fichiers : <data>/comptoir.db, <data>/livres/<id>.epub (le livre déposé), <data>/photos/<recette>.webp,
+<data>/illustrations/<empreinte>-<tirage>.webp (images fabriquées par le PC, 0.14.0).
 Un livre supprimé garde ses lignes et ses fichiers pendant la durée de la corbeille (supprime_le rempli),
 puis tout est effacé par la tâche de fond.
 """
@@ -38,7 +39,16 @@ CREATE TABLE IF NOT EXISTS recette (
     source TEXT NOT NULL DEFAULT 'regles', -- regles, mistral, main
     modifie_le TEXT,
     infos TEXT NOT NULL DEFAULT '{}',      -- JSON : rubriques du livre (Verre, Déco, Mon avis, Origine, Variante, Autre nom)
-    note INTEGER                           -- étoiles données par le livre (1 à 5)
+    note INTEGER,                          -- étoiles données par le livre (1 à 5)
+    illustration TEXT                      -- 0.14.0 : nom de l'image montrée (illustrations/<nom>.webp) ; vide : aucune
+);
+CREATE TABLE IF NOT EXISTS illustration (    -- 0.14.0 : rangée par empreinte (nom et ingrédients), jamais par numéro de recette :
+    empreinte TEXT PRIMARY KEY,             -- un livre réimporté retrouve ses images (voir illustration.py)
+    nom TEXT NOT NULL,
+    consigne TEXT NOT NULL,
+    regles INTEGER NOT NULL,
+    secondes REAL,
+    faite_le TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS conseil (       -- passages du livre qui ne sont pas des recettes (glace, verres, techniques…)
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -149,6 +159,7 @@ CREATE INDEX IF NOT EXISTS conseil_livre ON conseil(livre_id);
 MIGRATIONS = [
     ("recette", "infos", "ALTER TABLE recette ADD COLUMN infos TEXT NOT NULL DEFAULT '{}'"),
     ("recette", "note", "ALTER TABLE recette ADD COLUMN note INTEGER"),
+    ("recette", "illustration", "ALTER TABLE recette ADD COLUMN illustration TEXT"),          # 0.14.0
     # 0.11.0 : l'instant précis où l'équivalence a été posée : « Annuler » sait si c'est encore CETTE équivalence
     ("equivalence", "ajoutee_le", "ALTER TABLE equivalence ADD COLUMN ajoutee_le TEXT NOT NULL DEFAULT ''"),
 ]

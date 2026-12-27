@@ -1,5 +1,21 @@
 # Journal des versions
 
+## 0.14.0 — 27 décembre 2026 (une image peinte par le PC, sur un clic)
+### Demande du propriétaire
+- Une image pour chaque cocktail, fabriquée par une IA d'après ses ingrédients. Première tranche : à la demande, depuis la fiche. La file de nuit, le contrôle automatique et l'extinction du PC viendront ensuite.
+### Interface
+- Fiche : « Générer une image », puis « Refaire l'image » et « Retirer l'image ». La fabrication prend environ une minute ; la fiche peut être quittée. PC éteint, clé refusée ou panne : une phrase le dit et l'ancienne image reste.
+- L'image générée passe devant la photo du livre, dans les listes et sur la fiche. « Image générée » et « Photo du livre » permettent de passer de l'une à l'autre.
+- Connexion : nouvelle fiche « Images du PC ». Avec quatre services, l'écran montre des tuiles à ouvrir.
+### Serveur
+- `illustration.py` et `donnees/illustration.yaml` : verre, couleur, déco, fruits et bouteille déduits de la recette par des règles, sans IA. Une couleur incertaine n'est pas décrite.
+- `images_pc.py` : appel de `sd-server` avec une clé, par le Wi-Fi puis par le câble seulement si le PC est injoignable ; une demande partie n'est jamais renvoyée. Un cadre blanc est refait une fois.
+- Images rangées par nom et ingrédients (`illustrations/`), pas par numéro de recette : un livre réimporté les retrouve. Corriger une quantité ne change rien.
+- Seule une phrase en anglais part au PC : ni le nom du cocktail, ni le livre, ni sa photo.
+- `COMPTOIR_IMAGES_URL`, `COMPTOIR_IMAGES_URL_SECOURS`, `COMPTOIR_IMAGES_CLE` : facultatives ; sans URL, rien ne change.
+- `pc/images-du-pc.ps1` : installe le service du PC (démarrage avec Windows, clé, pare-feu limité au serveur).
+- Jamais essayé sur la vraie installation : le service sans session Windows, la liaison entre le serveur et le PC, les règles sur de vraies recettes.
+
 ## 0.13.0 — 27 décembre 2026 (un cœur sur la vignette, une recherche dans Cocktails)
 ### Demandes du propriétaire
 - Mettre un cocktail en favori directement depuis la liste, sans ouvrir sa fiche.

@@ -19,12 +19,13 @@ APPLI = "comptoir"
 # Réglages fait foi.
 REGLAGES = {"recherche_web": True}       # origine des cocktails dans Wikidata (lecture seule)
 REPRISES = {"recherche_web": "COMPTOIR_RECHERCHE_WEB"}
-# Réglages secrets (charte § 3.9) : aucun. La clé de Mistral vit dans la stack (COMPTOIR_MISTRAL_CLE), jamais dans reglages.json ni dans
+# Réglages secrets (charte § 3.9) : aucun. La clé de Mistral vit dans la stack (COMPTOIR_MISTRAL_CLE), celle des
+# images du PC aussi (COMPTOIR_IMAGES_CLE), jamais dans reglages.json ni dans
 # une réponse de l'API. La liste est explicite, même vide : un futur réglage secret y entrerait, et le test
 # test_secrets_jamais_dans_l_api le vérifie.
 REGLAGES_SECRETS: tuple[str, ...] = ()
 # Clés qui ne sortent jamais dans une sauvegarde (aucune n'est un réglage aujourd'hui : garde-fou explicite)
-EXCLUS_SAUVEGARDE = ("password", "mistral_cle", "mistral_url", "data")
+EXCLUS_SAUVEGARDE = ("password", "mistral_cle", "mistral_url", "images_cle", "images_url", "images_url_secours", "data")
 
 
 @dataclass(frozen=True)
@@ -39,6 +40,9 @@ class Config:
     wikidata_url: str = "https://www.wikidata.org/w/api.php"
     corbeille_jours: int = 30             # un livre supprimé reste restaurable ce nombre de jours
     travail_auto: bool = True             # tâches de fond (coupées dans les tests, qui les lancent à la main)
+    images_url: str = ""                  # 0.14.0 : moteur d'images du PC (sd-server), par le Wi-Fi ; vide : pas de bouton « Générer »
+    images_url_secours: str = ""          # le même PC par le câble, essayé seulement si le Wi-Fi ne répond pas
+    images_cle: str = ""                  # clé demandée par le PC (--api-key-file)
     changelog: Path | None = None         # 0.11.0 : CHANGELOG.md lu par /api/changelog ; None = celui de l'image (main.CHANGELOG)
 
 
@@ -53,4 +57,7 @@ def charger() -> Config:
         mistral_cle=os.environ.get("COMPTOIR_MISTRAL_CLE", "").strip(),
         mistral_url=os.environ.get("COMPTOIR_MISTRAL_URL", "https://api.mistral.ai/v1/chat/completions").strip(),
         mistral_modele=os.environ.get("COMPTOIR_MISTRAL_MODELE", "mistral-small-latest").strip(),
+        images_url=os.environ.get("COMPTOIR_IMAGES_URL", "").strip(),
+        images_url_secours=os.environ.get("COMPTOIR_IMAGES_URL_SECOURS", "").strip(),
+        images_cle=os.environ.get("COMPTOIR_IMAGES_CLE", "").strip(),
     )

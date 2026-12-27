@@ -1,0 +1,225 @@
+# Règles de l'illustration d'un cocktail (0.14.0) : ce que le moteur d'images du PC reçoit, en anglais, sans IA.
+# Règle d'or, apprise par trois essais (27/12/2026) : ne décrire QUE ce qu'on veut voir. « without a border » fait
+# apparaître un cadre, « without a stem » un pied : le moteur retient le mot, pas la négation.
+#
+# ingredients : par identifiant de l'arbre ; une variante sans entrée prend celle de sa famille.
+#   voir      : ce qu'on pose sur la table (fruits, herbes, épices)
+#   bouteille : l'alcool de la bouteille à étiquette vierge
+#   couleur   : [ce que devient la boisson, force] ; la plus forte l'emporte, puis la plus grande quantité
+#   cremeux   : rend la boisson opaque et claire
+#   petillant : ajoute des bulles
+verres:                      # le premier motif trouvé dans « Verre » du livre (sans accents, en minuscules) l'emporte
+  - {motif: "flute", id: flute, texte: "a tall narrow champagne flute"}
+  - {motif: "margarita", id: margarita, texte: "a margarita glass"}
+  - {motif: "hurricane|ouragan|sling|poco|pina colada", id: hurricane, texte: "a curvy hurricane glass"}
+  - {motif: "tiki", id: tiki, texte: "a carved ceramic tiki mug"}
+  - {motif: "mug|cuivre|copper|chope", id: mug, texte: "a copper mug with a handle"}
+  - {motif: "toddy|irish|a anse|verre a cafe", id: toddy, texte: "a heatproof glass mug with a handle"}
+  - {motif: "julep|timbale", id: julep, texte: "a silver julep cup"}
+  - {motif: "shot|shooter", id: shot, texte: "a small shot glass"}
+  - {motif: "coupe|coupette|champagne|nick", id: coupe, texte: "a stemmed coupe glass"}
+  - {motif: "martini|cocktail", id: martini, texte: "a V-shaped martini glass"}
+  - {motif: "vin|ballon|copa|spritz|degustation", id: vin, texte: "a large round balloon wine glass"}
+  - {motif: "collins|highball|long|haut|pinte|biere|soda", id: haut, texte: "a tall cylindrical collins tumbler glass"}
+  - {motif: "old|rocks|whisky|tumbler|bas|court|lowball", id: bas, texte: "a short wide tumbler glass with a flat base"}
+verre_petillant: haut        # verre absent du livre : boisson allongée
+verre_defaut: coupe          # verre absent du livre : le reste
+
+fruits:                      # mots de la déco et des lignes « zeste de … » : [motif, singulier, pluriel ou morceaux]
+  - ["pamplemousse", "grapefruit", "a halved pink grapefruit"]
+  - ["citrons? verts?|lime", "lime", "limes"]
+  - ["citrons?", "lemon", "a lemon"]
+  - ["oranges?|mandarines?|clementines?", "orange", "an orange"]
+  - ["ananas", "pineapple", "a pineapple"]
+  - ["fraises?", "strawberry", "strawberries"]
+  - ["framboises?", "raspberry", "raspberries"]
+  - ["mures?", "blackberry", "blackberries"]
+  - ["myrtilles?", "blueberry", "blueberries"]
+  - ["cassis", "blackcurrant", "blackcurrants"]
+  - ["pommes?", "apple", "a green apple"]
+  - ["poires?", "pear", "a pear"]
+  - ["peches?", "peach", "a peach"]
+  - ["concombres?", "cucumber", "cucumber slices"]
+  - ["bananes?", "banana", "a banana"]
+  - ["kiwis?", "kiwi", "a halved kiwi"]
+  - ["passion", "passion fruit", "a halved passion fruit"]
+  - ["gingembre", "ginger", "a piece of ginger root"]
+  - ["pasteque", "watermelon", "watermelon slices"]
+decos:                       # le reste de la déco, tel quel
+  - ["cerises?", "a cherry"]
+  - ["olives?", "an olive on a pick"]
+  - ["menthe", "a mint sprig"]
+  - ["basilic", "a basil leaf"]
+  - ["romarin", "a rosemary sprig"]
+  - ["thym", "a thyme sprig"]
+  - ["celeri", "a celery stalk"]
+  - ["grains? de cafe", "three coffee beans"]
+  - ["cannelle", "a cinnamon stick"]
+  - ["muscade", "grated nutmeg"]
+  - ["cacao|chocolat", "cocoa powder"]
+  - ["(bord|givr|collerette|rim).*sel|sel.*(bord|givr|rim)", "a salt rim"]
+  - ["(bord|givr|collerette|rim).*sucre|sucre.*(bord|givr|rim)", "a sugar rim"]
+  - ["fleurs?|petales?", "an edible flower"]
+
+ingredients:
+  # ---- spiritueux
+  rhum: {bouteille: "rum", couleur: ["transparent pale gold", 25]}
+  rhum-blanc: {bouteille: "white rum", couleur: null}
+  rhum-ambre: {bouteille: "golden rum", couleur: ["transparent golden amber", 30]}
+  rhum-brun: {bouteille: "dark rum", couleur: ["transparent dark amber", 34]}
+  rhum-agricole: {bouteille: "white rum", couleur: null}
+  rhum-vieux: {bouteille: "aged amber rum", couleur: ["transparent golden amber", 30]}
+  rhum-epice: {bouteille: "spiced amber rum", couleur: ["transparent golden amber", 30]}
+  cachaca: {bouteille: "clear cachaca", couleur: null}
+  gin: {bouteille: "gin"}
+  sloe-gin: {bouteille: "deep red sloe gin", couleur: ["transparent ruby red", 60]}
+  vodka: {bouteille: "vodka"}
+  tequila: {bouteille: "tequila"}
+  tequila-reposado: {bouteille: "golden tequila", couleur: ["transparent pale gold", 22]}
+  tequila-anejo: {bouteille: "amber tequila", couleur: ["transparent golden amber", 28]}
+  mezcal: {bouteille: "mezcal"}
+  whisky: {bouteille: "amber whisky", couleur: ["transparent golden amber", 32]}
+  bourbon: {bouteille: "bourbon", couleur: ["transparent golden amber", 32]}
+  cognac: {bouteille: "amber cognac", couleur: ["transparent golden amber", 32]}
+  armagnac: {bouteille: "amber armagnac", couleur: ["transparent golden amber", 32]}
+  brandy: {bouteille: "amber brandy", couleur: ["transparent golden amber", 32]}
+  pisco: {bouteille: "clear pisco", couleur: null}
+  calvados: {bouteille: "amber calvados", couleur: ["transparent golden amber", 32]}
+  eau-de-vie: {bouteille: "clear fruit brandy"}
+  absinthe: {bouteille: "pale green absinthe", couleur: ["cloudy pale green", 38]}
+  grappa: {bouteille: "clear grappa"}
+  # ---- liqueurs
+  triple-sec: {bouteille: "clear orange liqueur"}
+  grand-marnier: {bouteille: "amber orange liqueur", couleur: ["transparent golden amber", 26]}
+  curacao-bleu: {bouteille: "bright blue liqueur", couleur: ["bright blue", 76]}
+  amaretto: {bouteille: "amber almond liqueur", couleur: ["transparent golden amber", 33], voir: "almonds"}
+  liqueur-cafe: {bouteille: "dark coffee liqueur", couleur: ["very dark brown", 82], voir: "roasted coffee beans"}
+  creme-de-cassis: {bouteille: "dark blackcurrant liqueur", couleur: ["raspberry pink", 66], voir: "blackcurrants"}
+  creme-de-mure: {bouteille: "dark blackberry liqueur", couleur: ["deep purple red", 66], voir: "blackberries"}
+  creme-de-framboise: {bouteille: "red raspberry liqueur", couleur: ["bright raspberry red", 64], voir: "raspberries"}
+  creme-de-peche: {bouteille: "peach liqueur", couleur: ["pale peach orange", 24], voir: "a peach"}
+  creme-de-violette: {bouteille: "violet liqueur", couleur: ["pale violet", 52]}
+  creme-de-cacao: {bouteille: "cocoa liqueur", voir: "pieces of dark chocolate"}
+  creme-de-cacao-brune: {bouteille: "brown cocoa liqueur", couleur: ["chocolate brown", 58]}
+  creme-de-menthe: {bouteille: "green mint liqueur", couleur: ["bright green", 74], voir: "fresh mint leaves"}
+  creme-de-menthe-blanche: {bouteille: "clear mint liqueur", couleur: null}
+  liqueur-cerise: {bouteille: "red cherry liqueur", couleur: ["transparent cherry red", 58], voir: "dark cherries"}
+  marasquin: {bouteille: "clear cherry liqueur", couleur: null, voir: "dark cherries"}
+  chartreuse: {bouteille: "green herbal liqueur", couleur: ["pale yellow green", 40]}
+  chartreuse-jaune: {bouteille: "yellow herbal liqueur", couleur: ["pale golden yellow", 36]}
+  benedictine: {bouteille: "amber herbal liqueur", couleur: ["transparent golden amber", 30]}
+  galliano: {bouteille: "bright yellow liqueur", couleur: ["transparent golden yellow", 36]}
+  drambuie: {bouteille: "amber honey liqueur", couleur: ["transparent golden amber", 30]}
+  limoncello: {bouteille: "yellow lemon liqueur", couleur: ["cloudy lemon yellow", 44], voir: "a lemon"}
+  liqueur-melon: {bouteille: "bright green melon liqueur", couleur: ["bright melon green", 74]}
+  liqueur-coco: {bouteille: "white coconut liqueur", voir: "half a coconut"}
+  creme-irlandaise: {bouteille: "irish cream liqueur", cremeux: true, couleur: ["creamy light brown", 57]}
+  pastis: {bouteille: "amber pastis", couleur: ["cloudy pale yellow", 42]}
+  amer-orange: {bouteille: "red bitter aperitif", couleur: ["transparent deep red", 72]}
+  campari: {bouteille: "red bitter aperitif", couleur: ["transparent deep red", 72]}
+  aperol: {bouteille: "bright orange aperitif", couleur: ["transparent bright orange", 68]}
+  suze: {bouteille: "yellow bitter aperitif", couleur: ["transparent golden yellow", 40]}
+  amaro: {bouteille: "dark brown bitter liqueur", couleur: ["transparent dark amber brown", 50]}
+  strega: {bouteille: "yellow herbal liqueur", couleur: ["transparent golden yellow", 36]}
+  licor-43: {bouteille: "golden vanilla liqueur", couleur: ["transparent golden yellow", 32]}
+  liqueur-banane: {bouteille: "yellow banana liqueur", couleur: ["pale yellow", 34], voir: "a banana"}
+  advocaat: {bouteille: "thick yellow egg liqueur", cremeux: true, couleur: ["creamy yellow", 59]}
+  liqueur-mandarine: {bouteille: "orange mandarin liqueur", couleur: ["pale orange", 34], voir: "a mandarin"}
+  liqueur-poire: {bouteille: "pear liqueur", voir: "a pear"}
+  liqueur-litchi: {bouteille: "lychee liqueur", voir: "lychees"}
+  liqueur-noisette: {bouteille: "amber hazelnut liqueur", couleur: ["transparent golden amber", 31], voir: "hazelnuts"}
+  liqueur-noix: {bouteille: "dark walnut liqueur", couleur: ["transparent dark amber brown", 46], voir: "walnuts"}
+  southern-comfort: {bouteille: "amber liqueur", couleur: ["transparent golden amber", 31]}
+  parfait-amour: {bouteille: "violet liqueur", couleur: ["transparent violet", 60]}
+  pimms: {bouteille: "amber red aperitif", couleur: ["transparent amber red", 48]}
+  liqueur-pomme: {bouteille: "green apple liqueur", couleur: ["pale apple green", 42], voir: "a green apple"}
+  liqueur-ananas: {bouteille: "pineapple liqueur", voir: "a pineapple"}
+  liqueur-pamplemousse: {bouteille: "pink grapefruit liqueur", couleur: ["pale pink", 40], voir: "a halved pink grapefruit"}
+  liqueur-passion: {bouteille: "passion fruit liqueur", couleur: ["golden orange", 44], voir: "a halved passion fruit"}
+  liqueur-rose: {bouteille: "pink rose liqueur", couleur: ["pale pink", 40]}
+  creme-de-fraise: {bouteille: "red strawberry liqueur", couleur: ["translucent strawberry red", 64], voir: "strawberries"}
+  creme-de-myrtille: {bouteille: "dark blueberry liqueur", couleur: ["deep purple", 66], voir: "blueberries"}
+  # ---- vins et bulles
+  vermouth-rouge: {bouteille: "red vermouth", couleur: ["transparent reddish amber", 45]}
+  vermouth-sec: {bouteille: "pale dry vermouth"}
+  vermouth-blanc: {bouteille: "pale white vermouth"}
+  lillet: {bouteille: "pale golden aperitif wine", couleur: ["transparent pale gold", 24]}
+  vin-mousseux: {bouteille: "champagne", petillant: true, couleur: ["pale golden", 26]}
+  vin-blanc: {bouteille: "white wine", couleur: ["transparent pale gold", 24]}
+  vin-rouge: {bouteille: "red wine", couleur: ["deep wine red", 75]}
+  vin-rose: {bouteille: "pink wine", couleur: ["transparent pale pink", 40]}
+  porto: {bouteille: "port wine", couleur: ["deep ruby red", 62]}
+  xeres: {bouteille: "amber sherry", couleur: ["transparent golden amber", 30]}
+  madere: {bouteille: "amber madeira wine", couleur: ["transparent golden amber", 31]}
+  marsala: {bouteille: "amber marsala wine", couleur: ["transparent golden amber", 31]}
+  biere: {bouteille: "beer", petillant: true, couleur: ["golden beer with a white foam head", 47]}
+  cidre: {bouteille: "cider", petillant: true, couleur: ["golden", 37]}
+  sake: {bouteille: "clear sake"}
+  # ---- sirops
+  sirop-orgeat: {couleur: ["cloudy white", 21], voir: "almonds"}
+  grenadine: {couleur: ["reddish orange", 65]}
+  sirop-miel: {voir: "a small jar of honey"}
+  sirop-erable: {couleur: ["transparent golden amber", 27]}
+  sirop-vanille: {voir: "a vanilla pod"}
+  sirop-framboise: {couleur: ["bright raspberry red", 62], voir: "raspberries"}
+  sirop-fraise: {couleur: ["translucent strawberry red", 62], voir: "strawberries"}
+  sirop-passion: {couleur: ["golden orange", 43], voir: "a halved passion fruit"}
+  sirop-menthe: {couleur: ["bright green", 72], voir: "fresh mint leaves"}
+  sirop-groseille: {couleur: ["bright red", 62], voir: "redcurrants"}
+  sirop-cannelle: {voir: "cinnamon sticks"}
+  cordial-citron-vert: {couleur: ["cloudy pale lime green", 20], voir: "limes"}
+  # ---- jus et fruits
+  citron-vert: {voir: "limes", couleur: ["cloudy pale lime green", 20]}
+  citron: {voir: "a lemon", couleur: ["cloudy pale lemon yellow", 19]}
+  orange: {voir: "an orange", couleur: ["cloudy bright orange", 50]}
+  pamplemousse: {voir: "a halved pink grapefruit", couleur: ["cloudy pink grapefruit juice", 52]}
+  ananas: {voir: "a pineapple", couleur: ["cloudy pale yellow", 48]}
+  canneberge: {voir: "cranberries", couleur: ["transparent cranberry red", 61]}
+  pomme: {voir: "a green apple", couleur: ["cloudy pale golden", 39]}
+  tomate: {voir: "tomatoes", couleur: ["thick opaque tomato red", 95]}
+  fruit-passion: {voir: "a halved passion fruit", couleur: ["cloudy golden orange", 49]}
+  peche: {voir: "a peach", couleur: ["cloudy peach orange", 49]}
+  fruits-rouges: {voir: "strawberries and raspberries", couleur: ["translucent strawberry red", 63]}
+  concombre: {voir: "cucumber slices", couleur: ["cloudy pale green", 23]}
+  lait-coco: {voir: "half a coconut", cremeux: true}
+  poire: {voir: "a pear", couleur: ["cloudy pale yellow", 37]}
+  banane: {voir: "a banana", couleur: ["cloudy pale yellow", 46]}
+  kiwi: {voir: "a halved kiwi", couleur: ["cloudy bright green", 54]}
+  grenade: {voir: "a halved pomegranate", couleur: ["transparent ruby red", 61]}
+  mangue: {voir: "a mango", couleur: ["thick mango orange", 55]}
+  pasteque: {voir: "watermelon slices", couleur: ["watermelon red", 56]}
+  raisin: {voir: "a bunch of grapes"}
+  # ---- sodas
+  eau-gazeuse: {petillant: true}
+  tonic: {petillant: true}
+  ginger-beer: {petillant: true, voir: "a piece of ginger root", couleur: ["cloudy pale gold", 29]}
+  ginger-ale: {petillant: true, voir: "a piece of ginger root", couleur: ["pale gold", 28]}
+  cola: {petillant: true, couleur: ["dark cola brown", 80]}
+  limonade: {petillant: true}
+  soda-pamplemousse: {petillant: true, voir: "a halved pink grapefruit", couleur: ["cloudy pale pink", 44]}
+  bitter-lemon: {petillant: true, voir: "a lemon", couleur: ["cloudy pale lemon yellow", 21]}
+  # ---- laitiers et œufs
+  blanc-oeuf: {mousse: true}
+  jaune-oeuf: {voir: "an egg", cremeux: true, couleur: ["creamy pale yellow", 56]}
+  oeuf: {voir: "an egg", cremeux: true, couleur: ["creamy pale yellow", 56]}
+  creme: {cremeux: true}
+  lait: {cremeux: true}
+  # ---- épices et herbes
+  menthe: {voir: "fresh mint leaves"}
+  basilic: {voir: "fresh basil leaves"}
+  gingembre: {voir: "a piece of ginger root"}
+  tabasco: {voir: "red chillies"}
+  cannelle: {voir: "cinnamon sticks"}
+  muscade: {voir: "a whole nutmeg"}
+  poivre: {voir: "black peppercorns"}
+  sel: {voir: "coarse salt"}
+  sucre: {voir: "sugar cubes"}
+  cafe: {voir: "roasted coffee beans", couleur: ["very dark brown coffee", 90]}
+  the: {couleur: ["transparent tea amber", 47]}
+  clou-girofle: {voir: "cloves"}
+  vanille: {voir: "a vanilla pod"}
+  cardamome: {voir: "cardamom pods"}
+  herbes: {voir: "fresh herbs"}
+  cerise: {voir: "dark cherries"}
+  olive: {voir: "green olives"}
+  celeri: {voir: "celery stalks"}

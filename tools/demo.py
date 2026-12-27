@@ -1,13 +1,17 @@
 """Serveur de démonstration : Comptoir avec les trois livres inventés importés et un bar à moitié rempli.
 
-Sert aux tests d'écran et aux captures. Rien n'est demandé à Internet : Wikidata, Mistral et l'Anneau (sauvegardes) sont simulés.
+Sert aux tests d'écran et aux captures. Rien n'est demandé à Internet : Wikidata, Mistral, le moteur d'images du PC et
+l'Anneau (sauvegardes) sont simulés.
 Usage : python -m tools.demo [port]   (mot de passe : demo-demo-demo)
 """
 from __future__ import annotations
 
+import base64
 import json
 import sys
 import tempfile
+import time
+from io import BytesIO
 from pathlib import Path
 
 import httpx
@@ -52,6 +56,23 @@ def faux_mistral(requete: httpx.Request) -> httpx.Response:
     return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(contenu)}}], "data": []})
 
 
+def faux_pc(requete: httpx.Request) -> httpx.Response:
+    """Imite le moteur d'images du PC : une peinture très simple, à la couleur de la demande, en une seconde."""
+    if requete.url.path != "/sdapi/v1/txt2img":
+        return httpx.Response(200, json={"data": []})
+    from PIL import Image, ImageDraw
+    time.sleep(1)
+    im = Image.new("RGB", (768, 768), (62, 38, 30))
+    d = ImageDraw.Draw(im)
+    d.rectangle((0, 480, 768, 768), fill=(96, 62, 46))
+    d.polygon([(234, 220), (534, 220), (384, 430)], fill=(196, 40, 44))
+    d.rectangle((376, 430, 392, 600), fill=(225, 230, 232))
+    d.ellipse((290, 585, 478, 620), fill=(225, 230, 232))
+    tampon = BytesIO()
+    im.save(tampon, "PNG")
+    return httpx.Response(200, json={"images": [base64.b64encode(tampon.getvalue()).decode()]})
+
+
 def faux_anneau(adresse: str, jeton: str) -> dict:
     """Imite GET /externe/sauvegardes/comptoir de l'Anneau : deux nuits sauvegardées, la plus ancienne sans recherche."""
     sauvees = {"2026-11-15": {"recherche_web": True}, "2026-11-14": {"recherche_web": False}}
@@ -64,9 +85,10 @@ def faux_anneau(adresse: str, jeton: str) -> dict:
 def configurer(data: Path) -> None:
     main.ETAT.clear()
     main.ETAT["cfg"] = Config(password=MDP, data=data, static=RACINE / "app" / "static", attente_connexion=False,
-                              travail_auto=False, mistral_cle="demo", wikidata_url="https://wikidata.demo/w/api.php")
+                              travail_auto=False, mistral_cle="demo", images_url="http://pc.demo:8368", wikidata_url="https://wikidata.demo/w/api.php")
     main.ETAT["client_wikidata"] = httpx.Client(transport=httpx.MockTransport(faux_wikidata))
     main.ETAT["client_mistral"] = httpx.Client(transport=httpx.MockTransport(faux_mistral))
+    main.ETAT["client_images"] = httpx.Client(transport=httpx.MockTransport(faux_pc))
     main.ETAT["lire_anneau"] = faux_anneau
 
 

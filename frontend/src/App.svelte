@@ -41,7 +41,7 @@
   const connues = onglets.map((o) => o.page)
 
   let connecte = $state(null) // null : on ne sait pas encore
-  let session = $state({ version: '', mistral: false, recherche_web: true })
+  let session = $state({ version: '', mistral: false, images: false, recherche_web: true })
   let route = $state(lireRoute())
   let compteur = $state(0)
   let changelog = $state(false)

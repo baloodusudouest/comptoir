@@ -22,7 +22,7 @@ import uvicorn
 RACINE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE))
 
-from app import main  # noqa: E402
+from app import images_pc, main  # noqa: E402
 from app.config import Config  # noqa: E402
 from tools.fabrique import livre_deux_colonnes, livre_sans_reperes, livre_scriptorium  # noqa: E402
 
@@ -75,6 +75,14 @@ def faux_pc(requete: httpx.Request) -> httpx.Response:
     return httpx.Response(200, json={"images": [base64.b64encode(tampon.getvalue()).decode()]})
 
 
+def faux_ollama(requete: httpx.Request) -> httpx.Response:
+    """Imite l'IA de contrôle : elle ne lit jamais les étiquettes de la peinture simplifiée, donc tout finit douteux."""
+    if requete.url.path == "/api/tags":
+        return httpx.Response(200, json={"models": [{"name": "qwen2.5vl:7b"}]})
+    time.sleep(0.2)
+    return httpx.Response(200, json={"message": {"content": json.dumps({"words": [], "bottles": 1, "drink_color": "red"})}})
+
+
 def faux_anneau(adresse: str, jeton: str) -> dict:
     """Imite GET /externe/sauvegardes/comptoir de l'Anneau : deux nuits sauvegardées, la plus ancienne sans recherche."""
     sauvees = {"2026-11-15": {"recherche_web": True}, "2026-11-14": {"recherche_web": False}}
@@ -111,11 +119,12 @@ def fausse_maison(requete: httpx.Request) -> httpx.Response:
 def configurer(data: Path) -> None:
     main.ETAT.clear()
     main.ETAT["cfg"] = Config(password=MDP, data=data, static=RACINE / "app" / "static", attente_connexion=False,
-                              travail_auto=False, mistral_cle="demo", images_url="http://pc.demo:8368", ha_url="http://ha.demo:8123", ha_cle="demo", carnet_url="http://carnet.demo", registre_url="http://registre.demo",
+                              travail_auto=False, mistral_cle="demo", images_url="http://pc.demo:8368", ollama_url="http://ia.demo:11434", ha_url="http://ha.demo:8123", ha_cle="demo", carnet_url="http://carnet.demo", registre_url="http://registre.demo",
                               douze_points_url="http://douze.demo", immich_url="http://immich.demo", immich_cle="demo", wikidata_url="https://wikidata.demo/w/api.php")
     main.ETAT["client_wikidata"] = httpx.Client(transport=httpx.MockTransport(faux_wikidata))
     main.ETAT["client_mistral"] = httpx.Client(transport=httpx.MockTransport(faux_mistral))
     main.ETAT["client_images"] = httpx.Client(transport=httpx.MockTransport(faux_pc))
+    main.ETAT["client_ollama"] = httpx.Client(transport=httpx.MockTransport(faux_ollama))
     main.ETAT["client_ha"] = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, json={})))
     os.environ.setdefault("MAISON_JETON", "jeton-commun-de-demo")
     main.ETAT["client_maison"] = httpx.Client(transport=httpx.MockTransport(fausse_maison))
@@ -135,6 +144,9 @@ def preparer(data: Path) -> None:
         recettes = {r["titre"]: r["id"] for r in c.get("/api/recettes").json()["recettes"]}
         c.post(f"/api/recettes/{recettes['Daïquiri de la maison']}/favori", json={"favori": True})
         main.ETAT["travail"].tout_faire()
+
+
+images_pc.ATTENTE_CARTE_S = 2                   # la fausse carte graphique se libère vite
 
 
 def lancer(port: int = 8192, data: Path | None = None, invites: bool = False):

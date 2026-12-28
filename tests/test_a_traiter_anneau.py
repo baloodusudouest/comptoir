@@ -5,8 +5,8 @@ from tests.conftest import MDP, fabriquer_client
 from tools.fabrique import livre_deux_colonnes
 
 CLE = "cle-anneau-de-test-1234567890"
-IDS = ["commande", "anecdote", "recette", "ingredient", "origine", "evoque"]
-NOMS = {"commande": "Commandes des invités", "anecdote": "Anecdotes des invités", "recette": "Recettes à vérifier", "ingredient": "Nouveaux ingrédients", "origine": "Origines à vérifier",
+IDS = ["commande", "anecdote", "image", "recette", "ingredient", "origine", "evoque"]
+NOMS = {"commande": "Commandes des invités", "anecdote": "Anecdotes des invités", "image": "Images douteuses", "recette": "Recettes à vérifier", "ingredient": "Nouveaux ingrédients", "origine": "Origines à vérifier",
         "evoque": "Lieux évoqués ambigus"}
 
 

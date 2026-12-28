@@ -10,6 +10,7 @@
   import { dureeLot } from '$lib/images.js'
   import Attente from '$lib/components/Attente.svelte'
   import BoutonMaintenu from '$lib/components/BoutonMaintenu.svelte'
+  import LancerImages from '$lib/components/LancerImages.svelte'
   import Repliable from '$lib/components/Repliable.svelte'
   import Vignette from '$lib/components/Vignette.svelte'
 
@@ -29,7 +30,7 @@
       d = n; erreur = ''
     } catch (e) { erreur = e.message }
     clearTimeout(minuterie)
-    if (!fini && document.visibilityState === 'visible') minuterie = setTimeout(lire, d?.en_cours || d?.attente.length ? 3000 : 15000)
+    if (!fini && document.visibilityState === 'visible') minuterie = setTimeout(lire, d?.en_cours || d?.attente.length || d?.controle.en_cours || d?.controle.attente ? 3000 : 15000)
   }
   async function vider() {
     try { await api.del('/api/images/file'); await lire() } catch (e) { erreur = e.message }
@@ -49,6 +50,8 @@
 {:else}
   <p class="mb-5 text-secondaire text-muted-foreground">{d.avec_image} {d.avec_image > 1 ? 'cocktails ont' : 'cocktail a'} une image générée, sur {d.recettes}.</p>
 
+  <LancerImages avecImage={d.avec_image} occupe={d.attente_total + d.controle.attente + (d.en_cours ? 1 : 0) + (d.controle.en_cours ? 1 : 0)} secondes={d.secondes_par_image} onlance={lire} />
+
   <section aria-labelledby="titre-en-cours" class="mb-5 rounded-2xl border bg-card px-4 py-3">
     <h2 id="titre-en-cours" class="text-secondaire text-muted-foreground">En cours sur le PC</h2>
     {#if d.en_cours}
@@ -56,12 +59,18 @@
         <a class="text-intertitre underline-offset-4 hover:underline" href={`#/cocktail/${d.en_cours.id}`}>{d.en_cours.titre}</a>
         <span class="tabular-nums text-muted-foreground">depuis {duree(d.en_cours.secondes)}</span>
       </p>
+    {:else if d.controle.en_cours}
+      <p class="mt-1 flex flex-wrap items-baseline justify-between gap-x-4">
+        <span>Contrôle de <a class="underline-offset-4 hover:underline" href={`#/cocktail/${d.controle.en_cours.id}`}>{d.controle.en_cours.titre}</a></span>
+        <span class="tabular-nums text-muted-foreground">depuis {duree(d.controle.en_cours.secondes)}</span>
+      </p>
     {:else}
       <p class="mt-1">Aucune image en cours.</p>
     {/if}
   </section>
 
-  {#if d.pause}<p class="mb-5 rounded-xl border border-primary/50 px-4 py-2 text-secondaire" role="status">File en pause : {d.pause} Nouvel essai toutes les 5 minutes.</p>{/if}
+  {#if d.pause}<p class="mb-5 rounded-xl border border-primary/50 px-4 py-2 text-secondaire" role="status">File en pause : {d.pause}{d.pause.startsWith('Le contrôle') ? '' : ' Nouvel essai toutes les 5 minutes.'}</p>{/if}
+  {#if d.controle.attente}<p class="mb-3 text-secondaire text-muted-foreground">{d.controle.attente} {d.controle.attente > 1 ? 'images attendent leur' : 'image attend son'} contrôle.{#if !d.attente.length}{' '}<BoutonMaintenu forme="bouton" nom="Vider la file" onconfirme={vider} />{/if}</p>{/if}
   {#if d.attente.length}
     <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
       <p class="text-secondaire text-muted-foreground">{dureeLot(d.attente_total, d.secondes_par_image).replace(/^e/, 'E')} de travail en attente.</p>

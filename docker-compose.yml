@@ -18,6 +18,9 @@ services:
       - COMPTOIR_IMAGES_URL=${COMPTOIR_IMAGES_URL:-}                   # http://<PC par le Wi-Fi>:8368
       - COMPTOIR_IMAGES_URL_SECOURS=${COMPTOIR_IMAGES_URL_SECOURS:-}   # le même PC par le câble, seulement si le Wi-Fi ne répond pas
       - COMPTOIR_IMAGES_CLE=${COMPTOIR_IMAGES_CLE:-}                   # clé écrite par pc/images-du-pc.ps1
+      - COMPTOIR_OLLAMA_URL=${COMPTOIR_OLLAMA_URL:-}                   # http://<PC par le Wi-Fi>:11434 : contrôle des images
+      - COMPTOIR_OLLAMA_URL_SECOURS=${COMPTOIR_OLLAMA_URL_SECOURS:-}
+      - COMPTOIR_OLLAMA_MODELE=${COMPTOIR_OLLAMA_MODELE:-qwen2.5vl:7b}
       # 0.26 : Home Assistant (notification des commandes d'invités, ouverture de la soirée) ; clé vide : rien ne part, porte fermée
       - COMPTOIR_HA_URL=${HA_URL:-}
       - COMPTOIR_HA_CLE=${COMPTOIR_HA_CLE:-}

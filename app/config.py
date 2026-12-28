@@ -28,7 +28,7 @@ REPRISES = {"recherche_web": "COMPTOIR_RECHERCHE_WEB"}
 # test_secrets_jamais_dans_l_api le vérifie.
 REGLAGES_SECRETS: tuple[str, ...] = ()
 # Clés qui ne sortent jamais dans une sauvegarde (aucune n'est un réglage aujourd'hui : garde-fou explicite)
-EXCLUS_SAUVEGARDE = ("password", "mistral_cle", "mistral_url", "images_cle", "images_url", "images_url_secours", "ha_url", "ha_cle", "carnet_url", "registre_url", "douze_points_url", "immich_url", "immich_cle", "data")
+EXCLUS_SAUVEGARDE = ("password", "mistral_cle", "mistral_url", "images_cle", "images_url", "images_url_secours", "ollama_url", "ollama_url_secours", "ollama_modele", "ha_url", "ha_cle", "carnet_url", "registre_url", "douze_points_url", "immich_url", "immich_cle", "data")
 
 
 @dataclass(frozen=True)
@@ -46,6 +46,9 @@ class Config:
     images_url: str = ""                  # 0.14.0 : moteur d'images du PC (sd-server), par le Wi-Fi ; vide : pas de bouton « Générer »
     images_url_secours: str = ""          # le même PC par le câble, essayé seulement si le Wi-Fi ne répond pas
     images_cle: str = ""                  # clé demandée par le PC (--api-key-file)
+    ollama_url: str = ""                  # 0.29.0 : IA du PC qui contrôle les images ; vide : pas de bouton « Contrôler »
+    ollama_url_secours: str = ""
+    ollama_modele: str = "qwen2.5vl:7b"   # un modèle qui VOIT ; celui du texte (OLLAMA_MODELE de la stack) ne convient pas
     ha_url: str = ""                      # 0.26.0 : Home Assistant (annonces.py) ; vide, ou clé vide : aucune notification
     ha_cle: str = ""                      # clé partagée avec HA : son webhook, et la porte /ha/soiree ; vide : porte fermée
     carnet_url: str = ""                  # 0.28.0 (presents.py) : prénoms et portraits des présents, et les anecdotes validées
@@ -75,6 +78,9 @@ def charger() -> Config:
         images_url=os.environ.get("COMPTOIR_IMAGES_URL", "").strip(),
         images_url_secours=os.environ.get("COMPTOIR_IMAGES_URL_SECOURS", "").strip(),
         images_cle=os.environ.get("COMPTOIR_IMAGES_CLE", "").strip(),
+        ollama_url=os.environ.get("COMPTOIR_OLLAMA_URL", "").strip(),
+        ollama_url_secours=os.environ.get("COMPTOIR_OLLAMA_URL_SECOURS", "").strip(),
+        ollama_modele=os.environ.get("COMPTOIR_OLLAMA_MODELE", "").strip() or "qwen2.5vl:7b",
         ha_url=os.environ.get("COMPTOIR_HA_URL", "").strip(),
         ha_cle=os.environ.get("COMPTOIR_HA_CLE", "").strip(),
         carnet_url=_adresse("COMPTOIR_CARNET_URL", "http://carnet:8096"),

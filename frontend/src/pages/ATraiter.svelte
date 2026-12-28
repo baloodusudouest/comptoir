@@ -10,6 +10,7 @@
   import Attente from '$lib/components/Attente.svelte'
   import Vide from '$lib/components/Vide.svelte'
   import AnecdoteInvite from '$lib/components/AnecdoteInvite.svelte'
+  import ImageDouteuse from '$lib/components/ImageDouteuse.svelte'
   import CommandeInvite from '$lib/components/CommandeInvite.svelte'
 
   let { sous = '' } = $props()
@@ -22,6 +23,7 @@
   const explications = {
     commande: 'Ouvre le cocktail, prépare-le, puis appuie sur Prêt. Ton ami le voit sur son téléphone ; s\'il a commandé sur la tablette du bar, appelle-le.',
     anecdote: 'Écrites par tes invités à la place d\'un gage. Relis, corrige, puis range : elle devient une pépite de sa fiche dans carnet, où La Récidive pioche.',
+    image: 'L\'IA du PC les trouve ratées, deux fois de suite. Elles sont cachées en attendant ta réponse : elle se trompe parfois, ton œil décide.',
     recette: 'Le découpage de ces recettes est incertain : compare avec le livre, puis valide ou corrige.',
     ingredient: 'Noms d\'ingrédients que Comptoir ne reconnaît pas. Une réponse vaut pour toutes les recettes qui les emploient.',
     origine: 'Wikidata propose plusieurs origines, ou une origine que Comptoir ne situe pas encore : choisis un « nouveau lieu » pour l\'ajouter.',
@@ -116,6 +118,8 @@
           <CommandeInvite commande={q} />
         {:else if q.type === 'anecdote'}
           <AnecdoteInvite anecdote={q} {gens} onfini={charger} />
+        {:else if q.type === 'image'}
+          <ImageDouteuse image={q} onfini={() => Promise.all([charger(), recharger()])} />
         {:else if q.type === 'recette'}
           <p class="carte-nom-petit">{q.recette_titre}</p>
           <p class="mt-1 text-secondaire text-muted-foreground">{q.livre} : {q.donnees.raisons?.join(', ')}</p>

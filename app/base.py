@@ -48,12 +48,21 @@ CREATE TABLE IF NOT EXISTS illustration (    -- 0.14.0 : rangée par empreinte (
     consigne TEXT NOT NULL,
     regles INTEGER NOT NULL,
     secondes REAL,
-    faite_le TEXT NOT NULL
+    faite_le TEXT NOT NULL,
+    controle TEXT NOT NULL DEFAULT '',      -- 0.29.0 : '' jamais vue, 'bonne', 'a-refaire', 'douteuse' (À traiter), 'gardee' (à la main)
+    raison TEXT NOT NULL DEFAULT '',        -- pourquoi elle est douteuse
+    essais INTEGER NOT NULL DEFAULT 0,      -- 1 : déjà refaite à la demande du contrôle
+    recettes TEXT NOT NULL DEFAULT '[]'     -- JSON : recettes qui la montraient avant qu'elle soit cachée
+);
+CREATE TABLE IF NOT EXISTS controle_file (   -- 0.29.0 : images à montrer à l'IA de contrôle
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    nom TEXT NOT NULL UNIQUE
 );
 CREATE TABLE IF NOT EXISTS image_file (      -- 0.17.0 : images demandées, pas encore faites ; survit à un redémarrage
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     recette_id INTEGER NOT NULL UNIQUE REFERENCES recette(id) ON DELETE CASCADE,
-    lot INTEGER NOT NULL DEFAULT 0          -- 1 : demandée avec d'autres ; passe après les demandes faites depuis une fiche
+    lot INTEGER NOT NULL DEFAULT 0,         -- 1 : demandée avec d'autres ; passe après les demandes faites depuis une fiche
+    suite INTEGER NOT NULL DEFAULT 0        -- 0.29.0 : 1, demandée par le contrôle ; la nouvelle image sera contrôlée à son tour
 );
 CREATE TABLE IF NOT EXISTS image_traitee (   -- 0.16.0 : ce que le PC a traité, réussi ou raté (Cocktails › Images)
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -231,6 +240,11 @@ CREATE INDEX IF NOT EXISTS conseil_livre ON conseil(livre_id);
 # Colonnes ajoutées après la 0.1 : posées sur une base existante au démarrage (les livres déjà importés restent sans rubriques
 # ni conseils ; les réimporter après les avoir supprimés pour les avoir).
 MIGRATIONS = [
+    ("illustration", "controle", "ALTER TABLE illustration ADD COLUMN controle TEXT NOT NULL DEFAULT ''"),      # 0.29.0
+    ("illustration", "raison", "ALTER TABLE illustration ADD COLUMN raison TEXT NOT NULL DEFAULT ''"),
+    ("illustration", "essais", "ALTER TABLE illustration ADD COLUMN essais INTEGER NOT NULL DEFAULT 0"),
+    ("illustration", "recettes", "ALTER TABLE illustration ADD COLUMN recettes TEXT NOT NULL DEFAULT '[]'"),
+    ("image_file", "suite", "ALTER TABLE image_file ADD COLUMN suite INTEGER NOT NULL DEFAULT 0"),
     ("recette", "infos", "ALTER TABLE recette ADD COLUMN infos TEXT NOT NULL DEFAULT '{}'"),
     ("recette", "note", "ALTER TABLE recette ADD COLUMN note INTEGER"),
     ("recette", "illustration", "ALTER TABLE recette ADD COLUMN illustration TEXT"),          # 0.14.0

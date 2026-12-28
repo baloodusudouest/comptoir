@@ -826,6 +826,41 @@ def test_suivi_des_images(navigateur, adresse, taille):
 
 
 @pytest.mark.parametrize("taille", TAILLES)
+def test_lancer_le_pc_depuis_images(navigateur, adresse, taille):
+    """0.29.0 : générer, refaire les anciennes, contrôler ; l'image deux fois douteuse arrive dans À traiter et se garde."""
+    page, erreurs = ouvrir(navigateur, adresse, taille, "cocktails/images")
+    lancer = page.locator("section[aria-labelledby=titre-lancer]")
+    lancer.get_by_text("Le PC est allumé et prêt.").wait_for()
+    sans_debordement(page)
+    if lancer.get_by_role("button", name="Tout générer").count():
+        lancer.get_by_role("button", name="Tout générer").click()
+        lancer.get_by_text(re.compile("ajoutées? à la file")).wait_for()
+        lancer.get_by_text("Tous les cocktails ont une image, ou sont en file").wait_for()
+    page.get_by_text("Aucune image en cours.").wait_for(timeout=60000)
+    page.screenshot(path=f"/tmp/lancer-{taille}.png", full_page=True)
+    bouton = lancer.get_by_role("button", name="Contrôler")
+    if bouton.count():
+        bouton.click()
+        lancer.get_by_text(re.compile("^\\d+ images? à contrôler\\.$")).wait_for()
+    lien = lancer.get_by_role("link", name=re.compile("dans À traiter$"))
+    lien.wait_for(timeout=90000)
+    for _ in range(180):
+        if page.evaluate("async () => { const i = await (await fetch('/api/images')).json(); return !i.en_cours && !i.attente_total && !i.controle.en_cours && !i.controle.attente }"):
+            break
+        page.wait_for_timeout(500)
+    lien.click()
+    page.get_by_text(re.compile("^L'IA a vu :")).first.wait_for()
+    page.wait_for_timeout(300)
+    sans_debordement(page)
+    page.screenshot(path=f"/tmp/douteuses-{taille}.png")
+    n = page.locator("ul[aria-label='Liste à traiter'] > li").count()
+    page.get_by_role("button", name="Garder").first.click()
+    page.wait_for_function("n => document.querySelectorAll(\"ul[aria-label='Liste à traiter'] > li\").length < n", arg=n)
+    assert erreurs == []
+    page.close()
+
+
+@pytest.mark.parametrize("taille", TAILLES)
 def test_choisir_des_cocktails_pour_les_images(navigateur, adresse, taille):
     """0.17.0 : cocher des cartes (sans ouvrir la fiche), lancer le lot, puis refaire toutes les images depuis Connexion."""
     page, erreurs = ouvrir(navigateur, adresse, taille, "cocktails")

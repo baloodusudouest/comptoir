@@ -96,9 +96,32 @@ class FauxPC:
         return httpx.Response(200, json={"images": [self.brut or base64.b64encode(tampon.getvalue()).decode()]})
 
 
+class FauxOllama:
+    """Imite Ollama (/api/tags, /api/chat, /api/generate). `avis` : réponses à rendre dans l'ordre ; ensuite, `juste` : ce que la
+    phrase envoyée au peintre demandait."""
+
+    def __init__(self):
+        self.demandes, self.avis, self.injoignables, self.modeles = [], [], set(), ["qwen2.5:7b", "qwen2.5vl:7b"]
+        self.juste = {"words": ["GIN", "BITTER", "VERMOUTH"], "bottles": 3, "drink_color": "red"}
+
+    def vues(self) -> list[dict]:
+        return [json.loads(d.content) for d in self.demandes if d.url.path == "/api/chat"]
+
+    def __call__(self, requete: httpx.Request) -> httpx.Response:
+        self.demandes.append(requete)
+        if requete.url.host in self.injoignables:
+            raise httpx.ConnectError("éteint", request=requete)
+        if requete.url.path == "/api/tags":
+            return httpx.Response(200, json={"models": [{"name": m} for m in self.modeles]})
+        if requete.url.path == "/api/generate":
+            return httpx.Response(200, json={"done": True})
+        avis = self.avis.pop(0) if self.avis else self.juste
+        return avis if isinstance(avis, httpx.Response) else httpx.Response(200, json={"message": {"content": json.dumps(avis)}})
+
+
 @pytest.fixture
 def faux():
-    return {"wikidata": FauxWikidata(), "mistral": FauxMistral(), "pc": FauxPC()}
+    return {"wikidata": FauxWikidata(), "mistral": FauxMistral(), "pc": FauxPC(), "ollama": FauxOllama()}
 
 
 def fabriquer_client(tmp_path, faux, **reglages):
@@ -113,6 +136,8 @@ def fabriquer_client(tmp_path, faux, **reglages):
                               wikidata_url="https://wikidata.test/w/api.php", **reglages)
     if "pc" in faux:
         main.ETAT["client_images"] = httpx.Client(transport=httpx.MockTransport(faux["pc"]))
+    if "ollama" in faux:
+        main.ETAT["client_ollama"] = httpx.Client(transport=httpx.MockTransport(faux["ollama"]))
     main.ETAT["client_wikidata"] = httpx.Client(transport=httpx.MockTransport(faux["wikidata"]))
     main.ETAT["client_mistral"] = httpx.Client(transport=httpx.MockTransport(faux["mistral"]))
     return TestClient(main.app)

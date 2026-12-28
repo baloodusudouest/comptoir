@@ -1,5 +1,20 @@
 # Journal des versions
 
+## 0.29.0 — 28 décembre 2026 (lancer le PC depuis Images)
+### Demande du propriétaire
+- Dans Cocktails › Images : lancer la génération quand le PC est allumé, 10 par 10 ou tout, dans l'ordre déjà choisi ; refaire les images peintes par une ancienne version ; contrôler les images.
+### Écran
+- « Lancer le PC » dit si le PC est prêt, et ce qu'il y a à faire, avec la durée. PC éteint : ce qui est lancé attend son retour.
+- Générer : favoris, puis faisables avec le bar du moment, puis les autres. Une recette encore à vérifier attend sa validation. Le même cocktail dans deux livres n'est peint qu'une fois.
+- Refaire les anciennes : seulement celles qui changeraient, parce que les règles se sont améliorées ou que la recette a été corrigée. L'ancienne reste montrée jusqu'à la nouvelle.
+### Contrôle
+- L'IA du PC regarde chaque image sans connaître la recette : mots des étiquettes, nombre de bouteilles, couleur de la boisson. Le cadre blanc est mesuré. La forme du verre n'est pas jugée.
+- Une image ratée est refaite une fois. Encore ratée : elle est cachée et attend dans À traiter, nouvelle tuile « Images douteuses » (Garder, Refaire, Retirer).
+- Le contrôle attend que la carte graphique soit libre, puis finit toutes les images avant d'en refaire.
+### À régler
+- `COMPTOIR_OLLAMA_URL` (et `COMPTOIR_OLLAMA_URL_SECOURS`) dans la stack ; sur le PC, le modèle `qwen2.5vl:7b`. Sans adresse : pas de bouton « Contrôler ».
+- Jamais essayé sur la vraie installation.
+
 ## 0.28.0 — 28 décembre 2026 (qui est là, et les anecdotes)
 ### Demande du propriétaire
 - Dire qui est présent à l'ouverture d'une soirée, d'après Registre et Douze points ; l'invité choisit sa photo en ouvrant le lien.

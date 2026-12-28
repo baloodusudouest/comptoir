@@ -13,6 +13,7 @@ ANNEAU_CLE (jamais à MAISON_JETON), voir la section « fiches Connexion ».
 (reprise sans perte, ligne par ligne), /api/etat (dossier de données essayé au démarrage puis chaque heure, tuile « À traiter »
 si l'écriture est refusée), /api/changelog, même origine exigée sur toute écriture, les livres EPUB en fiche « source » de
 Connexion, la recherche d'origine en réglage de la fiche Wikidata. Anciennes routes /api/sources et /api/journal retirées.
+0.29.0 : lancer les images depuis Cocktails › Images (générer, refaire les anciennes, contrôler par l'IA : controle_images.py).
 0.20.0 : la carte des invités (soiree.py) sur /invites/<jeton>, SANS session : elle n'ouvre que la carte, les images fabriquées et la commande.
 0.14.0 : illustration d'un cocktail fabriquée par le PC, sur un clic (illustration.py : ce qu'on demande ; images_pc.py : l'appel).
 """
@@ -44,6 +45,7 @@ from .auth import COMMUN, DUREE, Sessions, en_https
 from .base import Base, instant_precis, maintenant
 from .calcul import Bar, calculer, manquants
 from .config import APPLI, EXCLUS_SAUVEGARDE, REGLAGES, REGLAGES_SECRETS, REPRISES, Config, charger
+from .controle_images import Controleur
 from .images_pc import ErreurImage, Illustrateur, MoteurPC
 from .ingredients import Arbre, lire_ligne, normaliser, rapprocher
 from .lieux import ENTETES as ENTETES_WIKIDATA, Insituable, Lieux, PasUnLieu, situer
@@ -152,7 +154,8 @@ async def cycle(app: FastAPI):
     ETAT["travail"] = travail
     ETAT["images"] = Illustrateur(base, cfg.data / "illustrations",
                                   MoteurPC(cfg.images_url, cfg.images_url_secours, cfg.images_cle, ETAT.get("client_images")),
-                                  _noter, maintenant, _demande_illustration)
+                                  _noter, maintenant, _demande_illustration,
+                                  Controleur(cfg.ollama_url, cfg.ollama_url_secours, cfg.ollama_modele, ETAT.get("client_ollama")))
     ETAT["images"].reprendre()                # 0.17.0 : la file laissée par l'arrêt précédent
     ETAT["annonces"] = annonces.Annonces(cfg.ha_url, cfg.ha_cle, ETAT.get("client_ha"))
     ETAT["maison"] = presents.Maison(cfg, maison.jeton_a_envoyer(), ETAT.get("client_maison"))
@@ -357,7 +360,7 @@ def _calcul() -> dict:
 
 
 def _compte_a_traiter() -> int:
-    return len(_commandes_a_traiter()) + B().un("SELECT COUNT(*) n FROM anecdote")["n"] + (0 if ETAT.get("donnees_ecriture", True) else 1) + B().un("""SELECT COUNT(*) n FROM a_traiter t LEFT JOIN recette r ON r.id = t.recette_id LEFT JOIN livre l ON l.id = r.livre_id
+    return len(_commandes_a_traiter()) + len(_images_douteuses()) + B().un("SELECT COUNT(*) n FROM anecdote")["n"] + (0 if ETAT.get("donnees_ecriture", True) else 1) + B().un("""SELECT COUNT(*) n FROM a_traiter t LEFT JOIN recette r ON r.id = t.recette_id LEFT JOIN livre l ON l.id = r.livre_id
                       WHERE t.resolu_le IS NULL AND (t.recette_id IS NULL OR (l.supprime_le IS NULL AND r.etat != 'ignore'))""")["n"]
 
 
@@ -1081,12 +1084,16 @@ def _demande_illustration(recette_id: int) -> illustration.Demande | None:
 
 def _relier_illustrations(livre_id: int) -> int:
     """Après un import : chaque recette retrouve l'image déjà fabriquée pour le même nom et les mêmes ingrédients."""
-    connues = {i["empreinte"]: i["nom"] for i in B().lire("SELECT empreinte, nom FROM illustration")}
+    connues = {i["empreinte"]: i["nom"] for i in B().lire("SELECT empreinte, nom FROM illustration WHERE controle NOT IN ('douteuse', 'a-refaire')")}
+    cachees = {i["empreinte"]: json.loads(i["recettes"]) for i in B().lire("SELECT empreinte, recettes FROM illustration WHERE controle = 'douteuse'")}
     trouvees = []
-    for r in B().lire("SELECT id FROM recette WHERE livre_id = ?", livre_id) if connues else []:
+    for r in B().lire("SELECT id FROM recette WHERE livre_id = ?", livre_id) if connues or cachees else []:
         d = _demande_illustration(r["id"])
         if d and d.empreinte in connues:
             trouvees.append((connues[d.empreinte], r["id"]))
+        elif d and d.empreinte in cachees:      # douteuse : elle attend toujours sa réponse, pour la recette réimportée
+            cachees[d.empreinte].append(r["id"])
+            B().ecrire("UPDATE illustration SET recettes = ? WHERE empreinte = ?", json.dumps(cachees[d.empreinte]), d.empreinte)
     with B().transaction() as cnx:
         cnx.executemany("UPDATE recette SET illustration = ? WHERE id = ?", trouvees)
     return len(trouvees)
@@ -1189,6 +1196,152 @@ def vider_file_images():
     if n:
         _noter("illustration", f"File des images vidée : {n} {'images' if n > 1 else 'image'} en attente.", "ecran", service="images")
     return {"retirees": n}
+
+
+# ---------------------------------------------------------------- lancer depuis Cocktails › Images (0.29.0)
+
+def _sans_image() -> dict:
+    """Les cocktails à peindre, dans l'ordre voulu : favoris, faisables avec le bar du moment, puis tous les autres.
+    Une recette encore à vérifier attend sa validation ; une image douteuse attend dans À traiter ; la file est déjà en route."""
+    exclues = {x["recette_id"] for x in B().lire("SELECT recette_id FROM image_file")}
+    for i in B().lire("SELECT recettes FROM illustration WHERE controle = 'douteuse'"):
+        exclues |= set(json.loads(i["recettes"]))
+    possibles = {x["recette_id"] for x in B().lire("SELECT DISTINCT recette_id FROM ligne WHERE ingredient IS NOT NULL")}
+    favoris = {f["recette_id"] for f in B().lire("SELECT recette_id FROM favori")}
+    faisables = set(_calcul()["faisables"])
+    groupes, a_verifier = {"favoris": [], "faisables": [], "autres": []}, 0
+    for r in sorted(B().lire(f"SELECT r.id, r.titre, r.etat {ACTIVES} AND r.illustration IS NULL"), key=lambda r: (cle_alpha(r["titre"]), r["id"])):
+        if r["id"] in exclues or r["id"] not in possibles:
+            continue
+        if r["etat"] != "valide":
+            a_verifier += 1
+            continue
+        groupes["favoris" if r["id"] in favoris else "faisables" if r["id"] in faisables else "autres"].append(r["id"])
+    return {**groupes, "a_verifier": a_verifier}
+
+
+def _images_anciennes() -> tuple[list[int], set[str]]:
+    """Les images qui changeraient si on les refaisait : la phrase d'aujourd'hui n'est plus celle qui les a peintes (règles
+    améliorées, ou recette corrigée). Rend une recette par image, favoris d'abord, et leurs noms. Une image partagée est à jour dès
+    qu'UNE de ses recettes la redemanderait pareille : sinon deux recettes aux quantités différentes se la referaient sans fin."""
+    favoris = {f["recette_id"] for f in B().lire("SELECT recette_id FROM favori")}
+    consignes = {i["nom"]: i["consigne"] for i in B().lire("SELECT nom, consigne FROM illustration")}
+    par_image: dict[str, list[dict]] = {}
+    for r in B().lire(f"SELECT r.id, r.titre, r.illustration {ACTIVES} AND r.illustration IS NOT NULL"):
+        par_image.setdefault(r["illustration"], []).append(r)
+    trouvees = []
+    for nom, montrees in par_image.items():
+        demandes = [(r, d) for r in montrees if (d := _demande_illustration(r["id"]))]
+        if demandes and not any(d.consigne == consignes.get(nom) for _, d in demandes):
+            r = min((r for r, _ in demandes), key=lambda r: (r["id"] not in favoris, r["id"]))
+            trouvees.append((r["id"] not in favoris, cle_alpha(r["titre"]), r["id"], nom))
+    trouvees.sort()
+    return [t[2] for t in trouvees], {t[3] for t in trouvees}
+
+
+def _images_a_controler(anciennes: set[str]) -> list[str]:
+    """Jamais vues par l'IA et à jour : contrôler une image qui va être refaite ne sert à rien."""
+    return [i["nom"] for i in B().lire("""SELECT DISTINCT i.nom, i.faite_le FROM illustration i JOIN recette r ON r.illustration = i.nom
+                                          WHERE i.controle IN ('', 'a-refaire') AND r.id NOT IN (SELECT recette_id FROM image_file)
+                                          AND i.nom NOT IN (SELECT nom FROM controle_file) ORDER BY i.faite_le, i.nom""")
+            if i["nom"] not in anciennes]
+
+
+@app.get("/api/images/bilan")
+def bilan_images():
+    """Ce qu'on peut lancer : cocktails sans image, images d'une ancienne version, images jamais contrôlées."""
+    sans, (anciennes, noms) = _sans_image(), _images_anciennes()
+    en_file = {x["recette_id"] for x in B().lire("SELECT recette_id FROM image_file")}
+    n = {x["controle"]: x["n"] for x in B().lire("SELECT controle, count(*) AS n FROM illustration GROUP BY controle")}
+    return {"sans_image": {k: len(v) if isinstance(v, list) else v for k, v in sans.items()},
+            "anciennes": len([r for r in anciennes if r not in en_file]), "a_controler": len(_images_a_controler(noms)),
+            "bonnes": n.get("bonne", 0) + n.get("gardee", 0), "douteuses": len(_images_douteuses()),
+            "controle_regle": ETAT["images"].controleur.regle}
+
+
+@app.get("/api/images/pc")
+def etat_pc_images():
+    """Le PC est-il prêt à peindre, et à contrôler ? Lectures courtes : la carte graphique ne travaille pas."""
+    def essai(service) -> dict:
+        try:
+            service.contacter()
+        except ErreurImage as e:
+            return {"pret": False, "message": str(e)}
+        return {"pret": True, "message": ""}
+    return {"images": essai(ETAT["images"].moteur), "controle": essai(ETAT["images"].controleur)}
+
+
+@app.post("/api/images/generer", status_code=202)
+def generer_images(corps: dict = Body(default={})):
+    """« Les 10 suivants » (`nombre`) ou tout, dans l'ordre : favoris, faisables, autres. PC éteint : la file l'attend."""
+    nombre = corps.get("nombre")
+    if nombre is not None and (type(nombre) is not int or not 1 <= nombre <= 10000):
+        raise HTTPException(400, "Nombre d'images refusé.")
+    s = _sans_image()
+    ids = (s["favoris"] + s["faisables"] + s["autres"])[:nombre]
+    if not ids:
+        raise HTTPException(409, "Aucun cocktail à peindre : tous ont une image, ou attendent dans À traiter.")
+    return _demander_lot(ids, "Cocktails sans image")
+
+
+@app.post("/api/images/anciennes", status_code=202)
+def refaire_images_anciennes():
+    ids, _ = _images_anciennes()
+    if not ids:
+        raise HTTPException(409, "Toutes les images sont à jour.")
+    return _demander_lot(ids, "Images d'une ancienne version, à refaire")
+
+
+@app.post("/api/images/controler", status_code=202)
+def controler_images():
+    if not ETAT["images"].controleur.regle:
+        raise HTTPException(409, "L'IA de contrôle n'est pas réglée dans la stack.")
+    noms = _images_a_controler(_images_anciennes()[1])
+    if not noms:
+        raise HTTPException(409, "Aucune image à contrôler.")
+    n = ETAT["images"].controler(noms)
+    _noter("illustration", f"Contrôle de {n} {'images demandé' if n > 1 else 'image demandé'} à l'IA du PC.", "ecran", service="images")
+    return {"ajoutees": n}
+
+
+def _images_douteuses() -> list[dict]:
+    """À traiter : refaites une fois et encore douteuses. Sans recette vivante, il n'y a rien à décider."""
+    res = []
+    for i in B().lire("SELECT empreinte, nom, raison, recettes FROM illustration WHERE controle = 'douteuse' ORDER BY faite_le"):
+        for rid in json.loads(i["recettes"]):
+            r = B().un(f"SELECT r.id, r.titre {ACTIVES} AND r.id = ?", rid)
+            if r:
+                lignes = [l["nom"] for l in B().lire("SELECT nom FROM ligne WHERE recette_id = ? ORDER BY ordre", rid) if l["nom"]]
+                res.append({"type": "image", "id": i["empreinte"], "nom": i["nom"], "raison": i["raison"], "recette_id": rid,
+                            "recette_titre": r["titre"], "ingredients": lignes})
+                break
+    return res
+
+
+@app.post("/api/images/douteuses/{empreinte}")
+def trancher_image(empreinte: str, corps: dict = Body(...)):
+    """« Garder », « Refaire » ou « Retirer » une image douteuse."""
+    i = B().un("SELECT * FROM illustration WHERE empreinte = ? AND controle = 'douteuse'", empreinte)
+    if not i:
+        raise HTTPException(404, "Cette image n'attend plus de réponse.")
+    ids = [r for r in json.loads(i["recettes"]) if B().un("SELECT 1 FROM recette WHERE id = ?", r)]
+    action = corps.get("action")
+    if action == "garder":
+        with B().transaction() as cnx:
+            cnx.execute("UPDATE illustration SET controle = 'gardee', recettes = '[]' WHERE empreinte = ?", (empreinte,))
+            cnx.executemany("UPDATE recette SET illustration = ? WHERE id = ? AND illustration IS NULL", [(i["nom"], r) for r in ids])
+    elif action == "refaire":
+        bonne = next((r for r in ids if (d := _demande_illustration(r)) and d.empreinte == empreinte), None)
+        if not ETAT["cfg"].images_url or bonne is None:
+            raise HTTPException(409, "Cette image ne peut plus être refaite d'ici : ouvre la fiche du cocktail.")
+        B().ecrire("UPDATE illustration SET controle = 'a-refaire' WHERE empreinte = ?", empreinte)
+        ETAT["images"].demander([bonne], lot=True, suite=True)
+    elif action == "retirer":
+        B().ecrire("DELETE FROM illustration WHERE empreinte = ?", empreinte)
+        (ETAT["cfg"].data / "illustrations" / f"{i['nom']}.webp").unlink(missing_ok=True)
+    else:
+        raise HTTPException(400, "Réponse inconnue.")
+    return {"ok": True}
 
 
 NOM_ILLUSTRATION = re.compile(r"^[0-9a-f]{20}-\d{1,10}$")
@@ -1382,7 +1535,7 @@ def retirer_equivalence(a: str, b: str):
 
 # ================================================================ À traiter
 
-TYPES = {"commande": "Commandes des invités", "anecdote": "Anecdotes des invités", "recette": "Recettes à vérifier", "ingredient": "Nouveaux ingrédients", "origine": "Origines à vérifier", "evoque": "Lieux évoqués ambigus"}
+TYPES = {"commande": "Commandes des invités", "anecdote": "Anecdotes des invités", "image": "Images douteuses", "recette": "Recettes à vérifier", "ingredient": "Nouveaux ingrédients", "origine": "Origines à vérifier", "evoque": "Lieux évoqués ambigus"}
 
 
 def _commandes_a_traiter() -> list[dict]:
@@ -1393,7 +1546,7 @@ def _commandes_a_traiter() -> list[dict]:
 
 def _elements_a_traiter() -> list[dict]:
     """Les commandes des invités, puis les questions en attente (une ligne chacune), pour l'écran ET pour l'Anneau (contrat 4)."""
-    return _commandes_a_traiter() + [{**a, "type": "anecdote"} for a in S().anecdotes()] + B().lire("""SELECT t.*, r.titre recette_titre, r.texte_original, l.titre livre FROM a_traiter t
+    return _commandes_a_traiter() + [{**a, "type": "anecdote"} for a in S().anecdotes()] + _images_douteuses() + B().lire("""SELECT t.*, r.titre recette_titre, r.texte_original, l.titre livre FROM a_traiter t
                        LEFT JOIN recette r ON r.id = t.recette_id LEFT JOIN livre l ON l.id = r.livre_id
                        WHERE t.resolu_le IS NULL AND (t.recette_id IS NULL OR (l.supprime_le IS NULL AND r.etat != 'ignore'))
                        ORDER BY t.id""")
@@ -1410,7 +1563,7 @@ def _tuiles_de(elements: list[dict]) -> list[dict]:
 
 def _tuiles_a_traiter() -> list[dict]:
     """Contrat 4 : les mêmes tuiles que l'écran, sous la forme lue par l'Anneau. L'id est celui de l'élément du DOM
-    (`id="commande"`, `id="anecdote"`, `id="recette"`, `id="ingredient"`, `id="origine"`, `id="evoque"`, et `id="donnees"` si le dossier de données refuse l'écriture) ;
+    (`id="commande"`, `id="anecdote"`, `id="image"`, `id="recette"`, `id="ingredient"`, `id="origine"`, `id="evoque"`, et `id="donnees"` si le dossier de données refuse l'écriture) ;
     les libellés sont génériques."""
     return [{"id": t["type"], "nom": t["nom"], "nombre": t["nombre"]} for t in _tuiles_de(_elements_a_traiter())]
 
@@ -1424,7 +1577,7 @@ def a_traiter():
     for l in B().lire("SELECT recette_id, nom FROM ligne WHERE ingredient IS NULL"):
         inconnus.setdefault(normaliser(l["nom"]), set()).add(l["recette_id"])
     for e in elements:
-        if e["type"] in ("commande", "anecdote"):
+        if e["type"] in ("commande", "anecdote", "image"):
             continue
         e["donnees"] = json.loads(e["donnees"] or "{}")
         if e["type"] == "ingredient":
@@ -1658,6 +1811,9 @@ TEXTES_SOURCES = {
                "lit": "Une phrase en anglais : le verre, la couleur, les fruits et les alcools du cocktail (écrits sur les étiquettes). Ni le livre, ni sa photo.",
                "ecrit": "Rien sur le PC. L'image rendue est gardée dans le dossier de données de Comptoir.",
                "reglage": "COMPTOIR_IMAGES_URL"},
+    "ollama": {"role": "Regarde les images peintes et signale les ratées, sur ton clic (Cocktails › Images). Une image douteuse est refaite une fois, puis attend dans À traiter.",
+               "lit": "L'image peinte par le PC, sans le nom du cocktail ni sa recette.",
+               "ecrit": "Rien sur le PC.", "reglage": "COMPTOIR_OLLAMA_URL"},
     "ha": {"role": "Te prévient sur ton téléphone quand un invité commande, et ouvre la soirée toute seule quand il y a des invités à la maison ou une soirée Douze points.",
            "lit": "Rien. C'est Home Assistant qui appelle Comptoir pour ouvrir la soirée, avec une clé qui n'ouvre rien d'autre.",
            "ecrit": "Une notification par commande : le prénom, le cocktail et le prix. Elle est retirée quand le verre est prêt.",
@@ -1711,6 +1867,17 @@ def _essai_images() -> tuple[bool, str]:
     return True, "Le moteur d'images du PC répond."
 
 
+def _essai_ollama() -> tuple[bool, str]:
+    """L'IA répond-elle, avec un modèle qui voit ? Rien n'est chargé sur la carte graphique."""
+    ia = ETAT["images"].controleur
+    ia._gardee = None
+    try:
+        ia.contacter()
+    except ErreurImage as e:
+        return False, str(e)
+    return True, f"L'IA du PC répond, avec {ia.modele}."
+
+
 # ================================================================ fiches « Connexion » (0.8.0, contrat 3, socle 0.11.0)
 # GET /api/maison/services et POST /api/maison/services/{id}/verifier (session ou ANNEAU_CLE) : écran commun
 # $lib/services/Services.svelte, et fiche « État » de l'Anneau. Essais légers, rien d'écrit : Wikidata lit siteinfo,
@@ -1749,6 +1916,11 @@ SERVICES.ajouter(
     lit=TEXTES_SOURCES["images"]["lit"], ecrit=TEXTES_SOURCES["images"]["ecrit"],
     regle=lambda: bool(ETAT["cfg"].images_url), reglage=TEXTES_SOURCES["images"]["reglage"],
     essai=_essai_images, guide={"note": TEXTES_SOURCES["images"]["role"]})
+SERVICES.ajouter(
+    "ollama", "IA du PC",
+    lit=TEXTES_SOURCES["ollama"]["lit"], ecrit=TEXTES_SOURCES["ollama"]["ecrit"],
+    regle=lambda: bool(ETAT["cfg"].ollama_url), reglage=TEXTES_SOURCES["ollama"]["reglage"],
+    essai=_essai_ollama, guide={"note": TEXTES_SOURCES["ollama"]["role"]})
 SERVICES.ajouter(
     "ha", "Home Assistant",
     lit=TEXTES_SOURCES["ha"]["lit"], ecrit=TEXTES_SOURCES["ha"]["ecrit"],

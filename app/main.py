@@ -1909,7 +1909,11 @@ def _cartes_invites() -> dict[int, dict]:
             res[r["id"]] = {"id": r["id"], "titre": r["titre"], "image": r["illustration"], "favori": fav,
                             **soiree.envies_de(ETAT["arbre"], {"titre": r["titre"], "favori": fav, "note": r["note"],
                                                                "lieux": lieux_n.get(r["id"], 0)}, lignes.get(r["id"], []))}
-    return res
+    # 0.24.0 : le même cocktail dans deux livres ne fait qu'une carte (le favori, puis celui qui a une image, puis le plus ancien)
+    par_nom: dict[str, dict] = {}
+    for c in sorted(res.values(), key=lambda c: (not c["favori"], not c["image"], c["id"])):
+        par_nom.setdefault(normaliser(c["titre"]), c)
+    return {c["id"]: c for c in par_nom.values()}
 
 
 JETON_APERCU = "apercu"                  # pas un jeton : l'onglet Invités, avec la session du bar (0.23.0)
@@ -1960,7 +1964,7 @@ def invites_cocktails(jeton: str, request: Request, envie: str, tour: int = 0):
                       else regles["supplement_hotes"] if montree == "hotes"
                       else regles["supplements"][rid % len(regles["supplements"])])
         sortie.append({"id": rid, "nom": c["titre"], "image": c["image"], "envie": montree, "envie_nom": regles["par_envie"][montree]["nom"],
-                       "ailleurs": montree != envie, "prix": prix[(rid, montree)], "supplement": supplement,
+                       "ailleurs": montree != envie, "coeur": c["favori"], "prix": prix[(rid, montree)], "supplement": supplement,
                        "alcool": c["titre_alcool"] if montree == "fort" else None,
                        "avec_alcool": envie == "sobre" and not c["sans_alcool"]})
     return {"cocktails": sortie, "autres": memes > soiree.MEMES, "pause": pause}

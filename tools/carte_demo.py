@@ -44,8 +44,10 @@ def remplir(images: bool = False) -> dict[str, int]:
             main._ecrire_lignes(cnx, ids[nom], lignes)
         if lieu:
             base.ecrire("INSERT INTO lieu_recette (recette_id, lieu, sorte, source) VALUES (?, ?, 'evoque', 'regle')", ids[nom], lieu)
-    if images:
+    if images:                                 # démonstration : des images et quelques coups de cœur
         _peindre(ids)
+        for nom in ("Baiser du port", "Sexy matelot", "Corps à corps", "Love à quai", "Dirty mouette", "Grand mât", "Cap Cuba"):
+            base.ecrire("INSERT INTO favori (recette_id, ajoute_le) VALUES (?, ?)", ids[nom], le)
     return ids
 
 

@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from app import main, soiree
 from app.ingredients import Arbre, lire_ligne, rapprocher
-from tools.carte_demo import remplir
+from tools.carte_demo import RECETTES, remplir
 
 ENVIES = [e["id"] for e in soiree.regles()["envies"]]
 
@@ -91,7 +91,7 @@ def test_rien_du_livre_ne_sort(bar):
         r = c.get(f"/invites/{jeton}/cocktails", params={"envie": envie})
         assert "Texte du livre" not in r.text and "Carte du port" not in r.text and " cl " not in r.text
         for k in r.json()["cocktails"]:
-            assert set(k) == {"id", "nom", "image", "envie", "envie_nom", "ailleurs", "prix", "supplement", "alcool", "avec_alcool"}
+            assert set(k) == {"id", "nom", "image", "envie", "envie_nom", "ailleurs", "coeur", "prix", "supplement", "alcool", "avec_alcool"}
     assert c.get(f"/invites/{jeton}/etat").headers["referrer-policy"] == "no-referrer"
 
 
@@ -119,6 +119,15 @@ def test_six_et_deux(bar):
     assert [k["id"] for k in carte(c, jeton, "hotes", 2)["cocktails"] if not k["ailleurs"]] == [k["id"] for k in memes]
 
 
+def test_un_cocktail_dans_deux_livres_ne_fait_qu_une_carte(bar):
+    double = main.B().ecrire("INSERT INTO recette (livre_id, ordre, titre) SELECT livre_id, 99, 'BAISER DU PORT' FROM recette WHERE id = ?", bar.ids["Baiser du port"])
+    with main.B().transaction() as cnx:
+        main._ecrire_lignes(cnx, double, ["4 cl de rhum blanc"])
+    assert double not in main._cartes_invites() and bar.ids["Baiser du port"] in main._cartes_invites()
+    bar.post(f"/api/recettes/{double}/favori", json={"favori": True})
+    assert double in main._cartes_invites() and bar.ids["Baiser du port"] not in main._cartes_invites()
+
+
 def test_les_hotes_jamais_proposes_ailleurs(bar):
     """Demande du propriétaire : « Me taper les hôtes » (et ses gages) ne vient qu'à qui l'a touchée."""
     c, jeton = invite(), bar.soiree["jeton"]
@@ -126,6 +135,26 @@ def test_les_hotes_jamais_proposes_ailleurs(bar):
         for t in range(12):
             for k in carte(c, jeton, envie, t)["cocktails"]:
                 assert not k["ailleurs"] or k["envie"] not in ("hotes", "hasard")
+
+
+def test_quatre_coups_de_coeur_deux_autres_deux_d_ailleurs(bar):
+    c, jeton = invite(), bar.soiree["jeton"]
+    def page(envie, tour=0):
+        cocktails = carte(c, jeton, envie, tour)["cocktails"]
+        return [k["coeur"] for k in cocktails if not k["ailleurs"]], [k for k in cocktails if k["ailleurs"]]
+    noms = [n for n, *_ in RECETTES[:8]]                                      # les huit cocktails des hôtes
+    assert page("hotes")[0] == [False] * 6                                     # aucun favori : la page reste pleine
+    for n in noms[:2]:
+        bar.post(f"/api/recettes/{bar.ids[n]}/favori", json={"favori": True})
+    assert page("hotes")[0] == [True] * 2 + [False] * 4                        # deux favoris seulement : les autres complètent
+    for n in noms[2:5]:
+        bar.post(f"/api/recettes/{bar.ids[n]}/favori", json={"favori": True})
+    memes, ailleurs = page("hotes")
+    assert memes == [True] * 4 + [False] * 2 and len(ailleurs) == 2
+    assert page("hotes", 1)[0] == [True, False]                                # « Autres idées » : le reste, sans répétition
+    for n in noms[5:]:
+        bar.post(f"/api/recettes/{bar.ids[n]}/favori", json={"favori": True})
+    assert page("hotes")[0] == [True] * 6                                      # que des favoris : ils complètent
 
 
 def test_seulement_ce_que_le_bar_peut_faire(bar):
@@ -188,10 +217,23 @@ def test_sobre_ne_laisse_rien_passer():
 
 
 @pytest.mark.parametrize("nom, oui", [("Sex on the pier", True), ("Baisers volés", True), ("Cœur de port", True), ("Corps à Corps", True),
-                                      ("Virginia sour", False), ("Essex fizz", False), ("Élite du bar", False), ("Bedford", False), ("Clover", False)])
+                                      ("Virginia sour", False), ("Essex fizz", False), ("Élite du bar", False), ("Bedford", False), ("Clover", False),
+                                      ("Slippery Nipple", True), ("Buttery Nipple", True), ("Slow Comfortable Screw", True), ("Hairy Navel", True),
+                                      ("Blow Job (Kahlúa)", True), ("Quick Fuck", True), ("Silk Stocking", True), ("Missionary's Downfall", True),
+                                      ("Stupid Cupid", True), ("Valentine's Martini", True), ("Elle Loves", True), ("Woo Woo", True), ("Angel's Tit", True),
+                                      ("Harvey Wallbanger", True), ("French 69", True), ("Hanky-Panky", True), ("Screwdriver", True),
+                                      ("Virgin Mojito", False), ("Virgin Mary", False), ("Hot Buttered Rum", False), ("Mint Julep", False), ("French 75", False),
+                                      ("Petit Punch Vieux", False), ("Titanic", False), ("Lustau Flip", False), ("Bangkok Sour", False), ("Hugo", False),
+                                      ("Pêche Melba", False), ("Cocktail du port", False), ("Sucre d'orge", False), ("Suckling", False), ("Bitter Sweet", False),
+                                      ("Whisky Sour", False), ("Old Fashioned", False), ("Sweet Martini", False), ("Wooden Barrel", False)])
 def test_noms_des_hotes(nom, oui):
     from app.ingredients import normaliser
     assert bool(soiree.regles()["mots"].search(normaliser(nom))) is oui
+
+
+def test_ingredients_de_la_0_24():
+    assert [l["ingredient"] for l in lignes("6 gouttes d'eau de rose", "2 cl de liqueur d'abricot", "2 cl de sirop de pêche", "3 cl de vin rosé")[1]] == [
+        "eau-de-rose", "liqueur-abricot", "sirop-peche", "vin-rose"]
 
 
 def test_ingredients_et_degres_existent_dans_l_arbre():

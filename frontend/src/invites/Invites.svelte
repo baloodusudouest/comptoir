@@ -122,6 +122,10 @@
   <svg class="caisse-dessin" width={taille} height={taille} viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width={trait} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={CAISSE}></path></svg>
 {/snippet}
 
+{#snippet coeur(taille)}
+  <svg width={taille} height={taille} viewBox="0 0 64 64" fill="currentColor" aria-hidden="true"><path d="M32 56C10 40 6 30 6 21 6 13 12 8 19 8c6 0 10 3 13 8 3-5 7-8 13-8 7 0 13 5 13 13 0 9-4 19-26 35z"></path></svg>
+{/snippet}
+
 {#snippet tableau(c)}
   {#if c.image}
     <img src={`/invites/${encodeURIComponent(jeton)}/image/${c.image}`} alt="" loading="lazy" />
@@ -189,7 +193,7 @@
         {#each liste.cocktails as c (c.id)}
           <li>
             <a href={`#${route.envie}/${c.id}`}>
-              <span class="image">{@render tableau(c)}</span>
+              <span class="image">{@render tableau(c)}{#if c.coeur}<span class="coeur" title="Coup de cœur">{@render coeur(24)}<span class="lu">Coup de cœur</span></span>{/if}</span>
               <span class="legende">
                 <span class="nom">{c.nom}</span>
                 <span class="prix">{@render caisse(26, 5)}<span><span class="mot">Prix à payer</span>{c.prix[rang[c.id] ?? 0] ?? c.prix[0]}</span></span>
@@ -213,6 +217,7 @@
         <p class="centre"><strong>{etat.nom_bar}</strong><br />Envie du soir : {k.envie_nom}</p>
         <hr />
         <h1 tabindex="-1" bind:this={titre}>1 {k.nom}</h1>
+        {#if k.coeur}<p class="avec-caisse">{@render coeur(18)}Coup de cœur de la maison</p>{/if}
         {#if k.alcool != null}<p>Environ {k.alcool} % d'alcool, avant la glace</p>{/if}
         {#if k.avec_alcool}<p><strong>Attention, avec alcool</strong></p>{/if}
         <p>{k.supplement}</p>
@@ -274,8 +279,10 @@
   .cocktails { list-style: none; margin: 0; padding: 6px 0 calc(6px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
   .cocktails li { display: grid; }
   .cocktails a { position: relative; display: flex; flex-direction: column; background: var(--creme); color: #2b1712; text-decoration: none; }
-  .image { display: block; aspect-ratio: 1; overflow: hidden; }
+  .image { display: block; position: relative; aspect-ratio: 1; overflow: hidden; }
   .image img, .grande img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 42%; }
+  .coeur { position: absolute; right: 0; bottom: 0; padding: 0.5rem; background: var(--rouge); color: #fff; }
+  .lu { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .sans-image { display: grid; place-items: center; width: 100%; height: 100%; }
   .legende { display: grid; gap: 0.25rem; padding: 0.625rem 0.75rem 0.875rem; }
   .nom { font-family: var(--affiche); font-size: 1.75rem; line-height: 1; overflow-wrap: anywhere; }

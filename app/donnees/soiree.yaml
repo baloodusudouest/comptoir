@@ -16,12 +16,25 @@ seuils:
   fort_pourcent: 20          # titre estimé du mélange, avant la glace, au moins
   note_moment: 4             # étoiles données par le livre, au moins
 
-# « Me taper les hôtes » : le nom du cocktail contient un de ces mots (sans accents, mot entier ; « * » : début de mot)
-mots_hotes: [sex, sexy, sexe, kiss*, lover*, love, loving, amour*, amant*, baiser*, bisou*, passion*, sheets, orgasm*, desir*,
-  desire*, plaisir*, pleasure*, nu, nue, naked, nude, naughty, coquin*, coeur*, heart*, breast*, bosom, screaming, seduct*, seduction,
-  flirt*, honeymoon, "lune de miel", venus, aphrodi*, eros, erotic*, erotique*, libertin*, caresse*, calin*, hanky, panky, maiden*,
-  maitresse*, mistress*, bed, lit, lips, levres, lingerie, corset*, bikini*, monogam*, adulter*, tentation*, temptation*,
-  "corps a corps", bride, fiance*, mariage, wedding, playboy*, pornstar*, porn*, slippery, nipple*, dirty, french connection, affair*]
+# « Me taper les hôtes » : le nom du cocktail contient un de ces mots (sans accents, mot entier ; « * » : début de mot).
+# Élargi en 0.24.0 d'après deux listes de cocktails coquins. Écartés exprès, car trop de noms innocents : butter, virgin (Virgin
+# Mojito), cowboy, hot, sin, silk, peche, slow, cock (cocktail), et les mots insultants.
+mots_hotes:
+  # tendresse et amour
+  [love*, lover*, loving, amour*, amoureu*, amant*, amoroso, kiss*, baiser*, bisou*, coeur*, heart*, sweetheart*, darling*, cherie*, cupid*, cupidon*,
+  valentine*, saint-valentin, cuddle*, calin*, hug, hugs, honeymoon, lune de miel, bride, wedding, mariage, fiance*, romance*, romantic*, romantique*,
+  venus, aphrodi*, eros, casanova, don juan, romeo, passion*, desir*, desire*, tentation*, temptation*, flirt*, woo, serenade,
+  # séduction, corps et lingerie
+  seduct*, seduction, seducteur*, sexy, nu, nue, nus, nues, naked, nude*, topless, undress*, deshabill*, skinny dip*, strip, stripper*, striptease*, strip-tease*,
+  bosom, breast*, boob*, nipple*, teton*, tit, tits, titty, titties, sein, seins, navel*, nombril*, hairy, fuzzy, lips, levres, tongue*, bottom, bum, booty, fesse*,
+  stocking*, garter*, jarretelle*, jarretiere*, lingerie, corset*, bikini*, panty, panties, knickers, thong*, culotte*, negligee*, neglige, boudoir*, bed, lit, sheets, pillow*,
+  caress*, caresse*, tickle*, massage*, bite, naughty, cheeky, saucy, coquin*, coquette*, polisson*, libertin*, playboy*, gigolo*, maiden*, demoiselle*, mistress*, maitresse*,
+  cowgirl*, hanky, panky, hanky-panky, dirty, slippery, wet, moist, horny, lust, lustful, lusty, kinky, kamasutra, kama sutra, monogam*, adulter*, affair*, missionar*, missionnaire*,
+  corps a corps, french connection, one night stand, menage a trois, threesome*,
+  # sans détour
+  sex, sexe, sexual*, sexuel*, orgasm*, orgasme*, screw*, shag, shagg*, fuck*, quickie*, blow job*, blowjob*, hand job*, foreplay, climax*, erotic*, erotique*, erection*,
+  porn*, pornstar*, pleasure*, plaisir*, screaming, moan*, suck, sucker*, sucking, cocksuck*, spank*, bend over, leg spreader*, wallbanger*, bang, banger, bonk*, 69, soixante-neuf,
+  bondage, fetish*, handcuff*, dominatrix, jouissance*]
 
 # « Un dessert qui se boit » : un de ces ingrédients (une famille vaut pour ses variantes)
 dessert: [creme, lait, oeuf, jaune-oeuf, cafe, lait-coco, creme-de-cacao, creme-irlandaise, liqueur-cafe, liqueur-vanille,
@@ -42,6 +55,7 @@ degres:
   creme-de-mure: 16
   creme-de-framboise: 16
   creme-de-peche: 18
+  liqueur-abricot: 24
   chartreuse-verte: 55
   chartreuse-jaune: 43
   benedictine: 40

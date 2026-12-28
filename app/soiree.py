@@ -24,6 +24,7 @@ FICHIER = Path(__file__).parent / "donnees" / "soiree.yaml"
 DUREE_S = 12 * 3600
 GARDE_S = 30 * 86400            # une soirée et ses prénoms s'effacent au bout de trente jours
 MEMES, AILLEURS = 6, 2          # huit cartes : six de l'envie, deux d'ailleurs
+COUPS_DE_COEUR = 4              # parmi les six : quatre favoris, deux qui n'en sont pas (0.24.0)
 EN_COURS_MAX = 20               # commandes pas encore servies, tous appareils confondus
 PAR_SOIREE_MAX = 200
 PRENOM_MAX, PRIX_MAX, PRIX_NOMBRE_MAX = 30, 90, 200
@@ -133,6 +134,20 @@ def _hasard(*graine) -> random.Random:
     return random.Random(hashlib.sha256("|".join(map(str, graine)).encode()).digest())
 
 
+def _pages(ordre: list[int], cartes: dict[int, dict]) -> list[list[int]]:
+    """Des pages de six : quatre coups de cœur puis deux autres. Quand un côté manque, l'autre complète."""
+    favoris = [i for i in ordre if cartes[i]["favori"]]
+    autres = [i for i in ordre if not cartes[i]["favori"]]
+    pages = []
+    while favoris or autres:
+        n = max(COUPS_DE_COEUR, MEMES - len(autres))
+        page, favoris = favoris[:n], favoris[n:]
+        n = MEMES - len(page)
+        pages.append(page + autres[:n])
+        autres = autres[n:]
+    return pages
+
+
 def choisir(cartes: dict[int, dict], envie: str, tour: int, graine: str, pause: bool = False) -> list[tuple[int, str]]:
     """Les huit cartes d'un écran : [(recette, envie montrée)]. `cartes` : recette → {envies, titre_alcool, favori, image}.
     `tour` : « Autres idées » avance d'une page, et revient au début quand tout a été vu."""
@@ -141,15 +156,12 @@ def choisir(cartes: dict[int, dict], envie: str, tour: int, graine: str, pause: 
     _hasard(graine, envie).shuffle(ordre)
     if envie == "fort":
         ordre.sort(key=lambda i: -(cartes[i]["titre_alcool"] or 0))
-    elif envie == "moment":
-        ordre.sort(key=lambda i: (not cartes[i]["favori"], not cartes[i]["image"]))
     else:
         ordre.sort(key=lambda i: not cartes[i]["image"])          # les cocktails peints d'abord : la carte est plus belle
     if not ordre:
         return []
-    pages = -(-len(ordre) // MEMES)
-    debut = tour % pages * MEMES
-    memes = ordre[debut:debut + MEMES]
+    pages = _pages(ordre, cartes)
+    memes = pages[tour % len(pages)]
     # Deux cartes d'ailleurs : deux envies différentes, jamais un cocktail qui aurait aussi sa place ici
     alea = _hasard(graine, envie, "ailleurs", tour)
     reste = [i for i, c in cartes.items() if i not in memes and (envie == "hasard" or envie not in c["envies"])]

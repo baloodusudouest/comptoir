@@ -2,6 +2,8 @@
 
 À lire en premier ; mis à jour dans le même commit que le code.
 
+> **0.24.0 (28/12/2026)** : `soiree._pages` : pages de six = quatre favoris (`coeur`) + deux autres, chacun complète l'autre ; `mots_hotes` élargi (`donnees/soiree.yaml`, avec la liste des mots écartés exprès ; cas dans `test_noms_des_hotes`), doublons entre livres fondus dans `_cartes_invites` (même nom normalisé : favori, puis image, puis plus ancien), ingrédients `liqueur-abricot`, `sirop-peche`, `eau-de-rose`. Jamais essayé sur la vraie installation.
+>
 > **0.23.0 (28/12/2026)** : onglet Invités (`pages/Invites.svelte`) : liens, QR codes et aperçu (`<iframe src="/invites/apercu">`). `apercu` n'est pas un jeton : `_invite()` l'accepte avec la session du bar et rend `soiree.APERCU` (id 0 : `prix_de` ne garde rien, la commande rend `{"id": 0}`). Ne pas interdire `/invites/` en cadre. `Soiree.svelte` (Au bar) ne garde que les commandes. Jamais essayé sur la vraie installation.
 >
 > **0.22.0 (28/12/2026)** : carte des invités, prix montré comme un paiement (`CAISSE` dans `src/invites/envies.js`), aubergine, `autres: false` sur l'envie `hotes` (jamais en carte d'ailleurs, `test_les_hotes_jamais_proposes_ailleurs`). Les prix livrés n'entrent en base qu'au premier démarrage. Jamais essayé sur la vraie installation.

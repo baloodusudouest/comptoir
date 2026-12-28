@@ -1,5 +1,18 @@
 # Journal des versions
 
+## 0.24.0 — 28 décembre 2026 (coups de cœur et noms coquins)
+### Demande du propriétaire
+- Reconnaître plus de cocktails coquins dans les livres déjà importés, d'après deux listes de noms.
+- Sur les huit cocktails : quatre coups de cœur avec un cœur, deux autres faisables, deux d'autres envies.
+### Carte des invités
+- Les coups de cœur sont les favoris de Comptoir. S'il en manque, d'autres cocktails de l'envie complètent la page, et l'inverse.
+- « Me taper les hôtes » reconnaît beaucoup plus de mots : nipple, screw, navel, stocking, blow job, wallbanger, cupid, valentine… Rien à réimporter : le nom est relu à chaque fois.
+- Des mots trop larges restent dehors (butter, virgin, cowboy, hot, slow…) pour ne pas y mettre un Virgin Mojito. Un Screwdriver y entre, pour le jeu de mots.
+- Le même cocktail présent dans deux livres ne donne plus qu'une carte.
+### Bar
+- Trois ingrédients de plus : liqueur d'abricot, sirop de pêche, eau de rose (elle était lue comme du vin rosé). Ils valent pour les prochains imports.
+- Jamais essayé sur la vraie installation : le nombre de cocktails reconnus dans les vrais livres.
+
 ## 0.23.0 — 28 décembre 2026 (l'onglet Invités)
 ### Demande du propriétaire
 - Un onglet pour voir la carte comme un invité et partager son lien. L'invité, lui, n'a que sa page, sans menu.

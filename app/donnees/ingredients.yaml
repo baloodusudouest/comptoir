@@ -108,6 +108,9 @@
     - id: creme-de-peche
       nom: Crème de pêche
       alias: [crème de pêche, liqueur de pêche, peach schnapps]
+    - id: liqueur-abricot
+      nom: Liqueur d'abricot
+      alias: [liqueur d'abricot, crème d'abricot, apricot brandy, abricot brandy]
     - id: creme-de-violette
       nom: Crème de violette
       alias: [crème de violette, liqueur de violette]
@@ -362,6 +365,7 @@
         - {id: sirop-framboise, nom: Sirop de framboise, alias: [sirop de framboise]}
         - {id: sirop-fraise, nom: Sirop de fraise, alias: [sirop de fraise]}
         - {id: sirop-passion, nom: Sirop de fruit de la passion, alias: [sirop de fruit de la passion, sirop de passion, sirop au fruit de la passion]}
+        - {id: sirop-peche, nom: Sirop de pêche, alias: [sirop de pêche]}
         - {id: sirop-menthe, nom: Sirop de menthe, alias: [sirop de menthe]}
         - {id: sirop-violette, nom: Sirop de violette, alias: [sirop de violette]}
         - {id: sirop-sureau, nom: Sirop de sureau, alias: [sirop de sureau, cordial de sureau]}
@@ -580,6 +584,9 @@
     - id: the
       nom: Thé
       alias: [thé, thé froid, thé noir, thé vert, earl grey, english breakfast, lapsang souchong, rooibos, oolong, camomille, thé au jasmin]
+    - id: eau-de-rose
+      nom: Eau de rose
+      alias: [eau de rose, rose water]
     - id: clou-girofle
       nom: Clou de girofle
       alias: [clou de girofle, clous de girofle]

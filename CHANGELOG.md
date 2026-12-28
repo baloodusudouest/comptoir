@@ -1,5 +1,15 @@
 # Journal des versions
 
+## 0.25.0 — 28 décembre 2026 (le logo du bar)
+### Demande du propriétaire
+- Mettre le logo du bar à l'accueil des invités, et en haut du ticket sans carré autour.
+### Carte des invités
+- Réglages › Carte des invités › Logo du bar : une image PNG, JPEG ou WebP (10 Mo au plus). Au fond transparent, elle se pose directement sur le ticket, à la place du nom.
+- À l'accueil, le logo est sur une petite enseigne jaune. Sans logo, rien ne change.
+### Serveur
+- L'image est réécrite en PNG et ses marges transparentes sont coupées ; un SVG est refusé. Elle vit dans le dossier de données (`logo-invites.png`), pas dans la sauvegarde des réglages de l'Anneau.
+- Jamais essayé sur la vraie installation.
+
 ## 0.24.0 — 28 décembre 2026 (coups de cœur et noms coquins)
 ### Demande du propriétaire
 - Reconnaître plus de cocktails coquins dans les livres déjà importés, d'après deux listes de noms.

@@ -2,6 +2,8 @@
 
 À lire en premier ; mis à jour dans le même commit que le code.
 
+> **0.25.0 (28/12/2026)** : logo du bar, `<data>/logo-invites.png`, toujours réécrit par Pillow (`_garder_logo`) ; routes `/api/logo` et `/invites/{jeton}/logo` ; `logo` (instant du fichier) dans `/etat` et `/api/reglages`. Le vrai logo ne doit jamais entrer dans ce dépôt public. Jamais essayé sur la vraie installation.
+>
 > **0.24.0 (28/12/2026)** : `soiree._pages` : pages de six = quatre favoris (`coeur`) + deux autres, chacun complète l'autre ; `mots_hotes` élargi (`donnees/soiree.yaml`, avec la liste des mots écartés exprès ; cas dans `test_noms_des_hotes`), doublons entre livres fondus dans `_cartes_invites` (même nom normalisé : favori, puis image, puis plus ancien), ingrédients `liqueur-abricot`, `sirop-peche`, `eau-de-rose`. Jamais essayé sur la vraie installation.
 >
 > **0.23.0 (28/12/2026)** : onglet Invités (`pages/Invites.svelte`) : liens, QR codes et aperçu (`<iframe src="/invites/apercu">`). `apercu` n'est pas un jeton : `_invite()` l'accepte avec la session du bar et rend `soiree.APERCU` (id 0 : `prix_de` ne garde rien, la commande rend `{"id": 0}`). Ne pas interdire `/invites/` en cadre. `Soiree.svelte` (Au bar) ne garde que les commandes. Jamais essayé sur la vraie installation.

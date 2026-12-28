@@ -5,6 +5,7 @@
   import { lireSoiree } from '$lib/soiree.svelte.js'
   import { Button } from '$lib/components/ui/button/index.js'
   import BoutonMaintenu from '$lib/components/BoutonMaintenu.svelte'
+  import Upload from '@lucide/svelte/icons/upload'
   import Champ from '$lib/components/Champ.svelte'
   import Repliable from '$lib/components/Repliable.svelte'
   import Attente from '$lib/components/Attente.svelte'
@@ -16,6 +17,8 @@
   let nomBar = $state('')
   let adresse = $state('')
   let famille = $state('gage')
+  let logo = $state(null)          // instant du fichier : change avec lui, pour ne jamais montrer l'ancien
+  let champ = $state(null)
   let texte = $state('')
   let message = $state('')
   let erreur = $state('')
@@ -31,8 +34,15 @@
   const retirer = (p) => faire(async () => { familles = await api.del(`/api/prix/${p.id}`) }, `Prix retiré : ${p.texte}.`)
   const remettre = () => faire(async () => { familles = await api.post('/api/prix/remettre') }, 'Prix remis comme à la livraison.')
 
+  async function deposerLogo(e) {
+    const fichier = e.currentTarget.files?.[0]
+    e.currentTarget.value = ''
+    if (fichier) await faire(async () => { logo = (await api.envoyer('/api/logo', fichier)).logo }, 'Logo enregistré.')
+  }
+  const retirerLogo = () => faire(async () => { logo = (await api.del('/api/logo')).logo }, 'Logo retiré : le nom du bar revient sur le ticket.')
+
   onMount(async () => {
-    try { familles = await api.get('/api/prix'); poser((await api.get('/api/reglages')).reglages) } catch (e) { erreur = e.message }
+    try { familles = await api.get('/api/prix'); const r = await api.get('/api/reglages'); poser(r.reglages); logo = r.logo } catch (e) { erreur = e.message }
   })
 </script>
 
@@ -46,6 +56,18 @@
     <Champ label="Adresse pour les téléphones" class="w-full sm:w-72"><input bind:value={adresse} placeholder="http://adresse-du-nas:port" inputmode="url" autocapitalize="off" class={INPUT} /></Champ>
     <Button type="submit" attente={!change}>Enregistrer</Button>
   </form>
+  <div class="flex flex-wrap items-center gap-4" role="group" aria-label="Logo du bar">
+    {#if logo}<img src={`/api/logo?v=${logo}`} alt="Logo actuel" class="h-28 max-w-40 rounded-lg bg-white object-contain p-2" />{/if}
+    <div class="flex min-w-0 flex-col gap-2">
+      <h3 class="font-medium">Logo du bar</h3>
+      <p class="max-w-prose text-secondaire text-muted-foreground">À l'accueil des invités, et à la place du nom en haut du ticket. PNG au fond transparent de préférence : un fond de couleur ferait un carré sur le ticket.</p>
+      <div class="flex flex-wrap items-center gap-2">
+        <Button variant="outline" onclick={() => champ?.click()}><Upload class="size-4" aria-hidden="true" /> {logo ? 'Changer le logo' : 'Choisir un logo'}</Button>
+        <input bind:this={champ} type="file" accept="image/png,image/jpeg,image/webp" class="sr-only" tabindex="-1" onchange={deposerLogo} aria-label="Fichier du logo" />
+        {#if logo}<BoutonMaintenu nom="Retirer le logo" forme="bouton" onconfirme={retirerLogo} />{/if}
+      </div>
+    </div>
+  </div>
   {#if familles === null}
     {#if !erreur}<Attente forme="liste" nombre={3} libelle="Lecture des prix" />{/if}
   {:else}

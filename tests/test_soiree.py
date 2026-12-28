@@ -61,7 +61,7 @@ def test_les_seules_routes_sans_session_des_invites():
     """Une route ajoutée sous /invites/ doit être voulue : cette liste se change à la main."""
     assert {(m, r.path) for r in main.app.routes if getattr(r, "path", "").startswith("/invites") for m in r.methods} == {
         ("GET", "/invites/{jeton}"), ("GET", "/invites/{jeton}/etat"), ("GET", "/invites/{jeton}/cocktails"),
-        ("GET", "/invites/{jeton}/image/{nom}"), ("POST", "/invites/{jeton}/commandes"), ("GET", "/invites/{jeton}/commandes/{id_}")}
+        ("GET", "/invites/{jeton}/image/{nom}"), ("GET", "/invites/{jeton}/logo"), ("POST", "/invites/{jeton}/commandes"), ("GET", "/invites/{jeton}/commandes/{id_}")}
 
 
 def test_mauvais_lien_et_bar_ferme(bar):
@@ -397,3 +397,42 @@ def test_apercu_reserve_au_bar_et_sans_effet(bar):
     assert commander(bar, "apercu", d["cocktails"][0]).json() == {"id": 0}
     for table in ("commande", "prix_soiree"):
         assert main.B().un(f"SELECT COUNT(*) n FROM {table}")["n"] == 0
+
+
+# ---------------------------------------------------------------- logo du bar
+
+def _png(taille=(400, 300), boite=(100, 50, 300, 250), format="PNG"):
+    from io import BytesIO
+    from PIL import Image
+    im = Image.new("RGBA", taille, (0, 0, 0, 0))
+    if boite:
+        im.paste((200, 40, 40, 255), boite)
+    t = BytesIO()
+    (im if format == "PNG" else im.convert("RGB")).save(t, format)
+    return t.getvalue()
+
+
+def test_logo_du_bar(bar):
+    from io import BytesIO
+    from PIL import Image
+    c, jeton = invite(), bar.soiree["jeton"]
+    assert c.get(f"/invites/{jeton}/etat").json()["logo"] is None and c.get(f"/invites/{jeton}/logo").status_code == 404
+    version = bar.post("/api/logo", content=_png()).json()["logo"]
+    assert c.get(f"/invites/{jeton}/etat").json()["logo"] == version
+    r = c.get(f"/invites/{jeton}/logo")
+    im = Image.open(BytesIO(r.content))
+    assert r.headers["content-type"] == "image/png" and im.size == (200, 200)          # marges transparentes coupées
+    assert c.get("/invites/faux/logo").status_code == 404
+    bar.delete("/api/logo")
+    assert c.get(f"/invites/{jeton}/logo").status_code == 404
+
+
+def test_logo_refuse_ce_qui_n_est_pas_une_image(bar):
+    bar.post("/api/logo", content=_png())
+    avant = bar.get("/api/logo").content
+    for mauvais in (b"<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>", b"GIF89a", _png()[:200], _png(boite=None)):
+        assert bar.post("/api/logo", content=mauvais).status_code == 400
+    assert bar.post("/api/logo", content=b"").status_code == 400
+    assert bar.post("/api/logo", content=b"x" * (main.LOGO_MAX + 1)).status_code == 413
+    assert bar.get("/api/logo").content == avant                                         # l'ancien logo reste en place
+    assert bar.post("/api/logo", content=_png(format="JPEG")).status_code == 200

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import io
 import json
 import logging
 import re
@@ -34,6 +35,7 @@ from pathlib import Path
 import httpx
 from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
+from PIL import Image
 
 from . import __version__, epub, illustration, journal as historique, maison, mistral, soiree
 from .auth import COMMUN, DUREE, Sessions, en_https
@@ -803,25 +805,19 @@ def livres():
 async def importer(request: Request, nom: str = "livre.epub"):
     """0.6.5 (audit, M36) : le corps est reçu par morceaux et refusé dès qu'il dépasse 200 Mo ; la lecture du livre,
     longue, tourne dans un fil à part : le serveur continue de répondre pendant l'import."""
-    morceaux, taille = [], 0
-    async for morceau in request.stream():
-        taille += len(morceau)
-        if taille > TAILLE_MAX:
-            raise HTTPException(413, "Fichier trop gros (200 Mo au plus).")
-        morceaux.append(morceau)
-    contenu = b"".join(morceaux)
-    if not contenu:
-        raise HTTPException(400, "Fichier vide.")
+    contenu = await _corps(request)
     async with maison.TACHES.tour_async(TACHE_IMPORT):      # 0.7.0 : livre illisible → tâche en erreur
         return await asyncio.to_thread(_importer, contenu, nom)
 
 
-async def _corps_epub(request: Request) -> bytes:
+async def _corps(request: Request, maximum: int | None = None) -> bytes:
+    """Le fichier envoyé, refusé dès qu'il dépasse la taille permise (celle d'un livre, sauf avis contraire)."""
+    maximum = maximum or TAILLE_MAX
     morceaux, taille = [], 0
     async for morceau in request.stream():
         taille += len(morceau)
-        if taille > TAILLE_MAX:
-            raise HTTPException(413, "Fichier trop gros (200 Mo au plus).")
+        if taille > maximum:
+            raise HTTPException(413, f"Fichier trop gros ({maximum // 1024 // 1024} Mo au plus).")
         morceaux.append(morceau)
     contenu = b"".join(morceaux)
     if not contenu:
@@ -846,7 +842,7 @@ async def reimporter(livre_id: int, request: Request, nom: str = "livre.epub"):
     effacée et la nouvelle écrite dans une seule transaction. Une relecture ratée ne perd rien."""
     if not B().un("SELECT 1 x FROM livre WHERE id = ?", livre_id):
         raise HTTPException(404, "Livre introuvable.")
-    contenu = await _corps_epub(request)
+    contenu = await _corps(request)
     async with maison.TACHES.tour_async(TACHE_IMPORT):
         return await asyncio.to_thread(_importer, contenu, nom, livre_id)
 
@@ -1773,7 +1769,7 @@ def _texte(v) -> str:
 def lire_reglages():
     # Aucun réglage secret (REGLAGES_SECRETS est vide : la clé Mistral vit dans la stack) ; `noms` : la table des libellés,
     # la même que celle du Journal
-    return {"reglages": R().vue(), "noms": NOMS_REGLAGES}
+    return {"reglages": R().vue(), "noms": NOMS_REGLAGES, "logo": _logo_version()}
 
 
 def _reglages_propres(corps):
@@ -1919,6 +1915,46 @@ def _cartes_invites() -> dict[int, dict]:
 JETON_APERCU = "apercu"                  # pas un jeton : l'onglet Invités, avec la session du bar (0.23.0)
 
 
+# 0.25.0 : le logo du bar vit dans le dossier de données, jamais dans le dépôt (public). Toujours réécrit en PNG par Pillow :
+# aucun fichier reçu n'est servi tel quel aux invités.
+LOGO_MAX, LOGO_PIXELS = 10 * 1024 * 1024, 40_000_000
+
+
+def _logo() -> Path:
+    return ETAT["cfg"].data / "logo-invites.png"
+
+
+def _logo_version() -> int | None:
+    try:
+        return _logo().stat().st_mtime_ns // 1_000_000
+    except OSError:
+        return None
+
+
+def _logo_fichier() -> FileResponse:
+    if not _logo().is_file():
+        raise HTTPException(404, "Pas de logo.")
+    return FileResponse(_logo(), media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
+
+
+def _garder_logo(contenu: bytes) -> None:
+    try:
+        with Image.open(io.BytesIO(contenu), formats=("PNG", "JPEG", "WEBP")) as im:
+            if im.width * im.height > LOGO_PIXELS:
+                raise HTTPException(400, "Image trop grande : 40 millions de pixels au plus.")
+            im = im.convert("RGBA")
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
+        raise HTTPException(400, "Ce fichier n'est pas une image PNG, JPEG ou WebP.") from exc
+    boite = im.getchannel("A").getbbox()
+    if not boite:
+        raise HTTPException(400, "Cette image est entièrement transparente.")
+    im = im.crop(boite)                          # les marges transparentes feraient un logo minuscule sur le ticket
+    im.thumbnail((1000, 1000))
+    essai = _logo().with_suffix(".tmp")
+    im.save(essai, "PNG")
+    essai.replace(_logo())
+
+
 def _invite(jeton: str, request: Request) -> tuple[dict, bool, str]:
     if jeton == JETON_APERCU and ETAT["sessions"].connecte(request.cookies):
         return soiree.APERCU, False, ""
@@ -1937,7 +1973,7 @@ def _commande_vue(c: dict | None) -> dict | None:
 def invites_etat(jeton: str, request: Request):
     s, tablette, numero = _invite(jeton, request)
     presentes = {e for c in _cartes_invites().values() for e in c["envies"]}
-    r = JSONResponse({"nom_bar": R().get("nom_bar"), "tablette": tablette, "apercu": not s["id"],
+    r = JSONResponse({"nom_bar": R().get("nom_bar"), "tablette": tablette, "apercu": not s["id"], "logo": _logo_version(),
                       "envies": [{k: e[k] for k in ("id", "nom", "reponse")} for e in soiree.regles()["envies"] if e["id"] in presentes],
                       "commande": _commande_vue(S().en_cours(s, numero))})
     if s["id"] and not tablette and not numero:
@@ -1975,6 +2011,12 @@ def invites_image(jeton: str, nom: str, request: Request):
     """Les images fabriquées seulement : une photo du livre ne sort jamais par ce lien."""
     _invite(jeton, request)
     return fichier_illustration(nom)
+
+
+@app.get("/invites/{jeton}/logo")
+def invites_logo(jeton: str, request: Request):
+    _invite(jeton, request)
+    return _logo_fichier()
 
 
 @app.post("/invites/{jeton}/commandes", status_code=201)
@@ -2061,6 +2103,27 @@ def changer_commande(id_: int, corps: dict = Body(...)):
     except soiree.Refus as exc:
         raise HTTPException(409, str(exc)) from exc
     return _soiree_vue()
+
+
+@app.get("/api/logo")
+def voir_logo():
+    return _logo_fichier()
+
+
+@app.post("/api/logo")
+async def poser_logo(request: Request):
+    contenu = await _corps(request, LOGO_MAX)
+    await asyncio.to_thread(_garder_logo, contenu)
+    _noter("soiree", "Logo du bar changé.")
+    return {"logo": _logo_version()}
+
+
+@app.delete("/api/logo")
+def retirer_logo():
+    if _logo().is_file():
+        _logo().unlink()
+        _noter("soiree", "Logo du bar retiré.")
+    return {"logo": None}
 
 
 @app.get("/api/prix")

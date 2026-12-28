@@ -88,6 +88,7 @@
     try { commande = await appel(`commandes/${commande.id}`) } catch { /* au prochain tour */ }
   }
 
+  const adresseLogo = $derived(`/invites/${encodeURIComponent(jeton)}/logo?v=${etat?.logo}`)
   const tablette = $derived(!!etat?.tablette)
   const envie = $derived(etat?.envies.find((e) => e.id === route.envie))
   const k = $derived(route.id ? liste?.cocktails.find((x) => x.id === route.id) : null)
@@ -155,6 +156,7 @@
 {:else if !route.envie}
   <main class="accueil">
     <header>
+      {#if etat.logo}<img class="enseigne" src={adresseLogo} alt={etat.nom_bar} />{/if}
       <h1 tabindex="-1" bind:this={titre}>Ce soir, j'ai envie de…</h1>
       <p>Touche une envie, le bar propose ce qu'il sait faire ce soir.</p>
     </header>
@@ -214,7 +216,8 @@
     <div class="grande">{@render tableau(k)}</div>
     <form onsubmit={(e) => { e.preventDefault(); accepter() }}>
       <section class="ticket" aria-label="Ticket">
-        <p class="centre"><strong>{etat.nom_bar}</strong><br />Envie du soir : {k.envie_nom}</p>
+        {#if etat.logo}<img class="logo-ticket" src={adresseLogo} alt={etat.nom_bar} />{/if}
+        <p class="centre">{#if !etat.logo}<strong>{etat.nom_bar}</strong><br />{/if}Envie du soir : {k.envie_nom}</p>
         <hr />
         <h1 tabindex="-1" bind:this={titre}>1 {k.nom}</h1>
         {#if k.coeur}<p class="avec-caisse">{@render coeur(18)}Coup de cœur de la maison</p>{/if}
@@ -227,7 +230,7 @@
         <p>À la place des euros, tu dois&nbsp;:</p>
         <p class="total" aria-live="polite">{prix}</p>
         <hr />
-        <p class="centre">Allergie ou doute :<br />demande avant de goûter.</p>
+        <p class="centre">Allergie ou doute ? Demande avant.</p>
       </section>
       <label><span>Ton prénom (si tu l'assumes)</span><input bind:value={prenom} maxlength="30" autocomplete="off" /></label>
       {#if erreur}<p class="erreur" role="alert">{erreur}</p>{/if}
@@ -259,9 +262,12 @@
 
   /* --- envies */
   .accueil { display: flex; flex-direction: column; padding-bottom: env(safe-area-inset-bottom); }
-  .accueil header { padding: calc(1.25rem + env(safe-area-inset-top)) 1.25rem 1.125rem; }
+  .accueil header { overflow: hidden; padding: calc(1.25rem + env(safe-area-inset-top)) 1.25rem 1.125rem; }
   .accueil h1 { font-size: clamp(3.25rem, 15vw, 5.25rem); }
   .accueil header p { margin-top: 0.5rem; }
+  /* Le logo est dessiné pour un fond clair : une enseigne jaune à l'accueil, le papier du ticket à la caisse */
+  .enseigne { float: right; width: 5.25rem; height: 6.75rem; object-fit: contain; padding: 0.5rem; margin: 0 0 0.25rem 0.75rem; background: #f2b632; }
+  .logo-ticket { display: block; max-width: 70%; height: 8.5rem; object-fit: contain; margin: 0 auto; }
   .monnaie { display: flex; align-items: center; gap: 0.875rem; padding: 0.75rem 1.25rem; background: var(--creme); color: var(--encre); line-height: 1.3; margin-bottom: 6px; }
   .monnaie strong { display: block; }
   .caisse-dessin { flex: none; }
@@ -311,6 +317,9 @@
   /* --- tablette couchée et plus large : tout tient dans l'écran */
   @media (min-width: 700px) {
     .accueil header { display: flex; align-items: flex-end; justify-content: space-between; gap: 2rem; padding-inline: 2rem; }
+    .accueil header { align-items: center; justify-content: flex-start; }
+    .accueil header p { margin-left: auto; }
+    .enseigne { float: none; flex: none; width: 6.5rem; height: 8rem; margin: 0; }
     .accueil header p { max-width: 22rem; text-align: right; font-size: 1.0625rem; }
     .monnaie { padding-inline: 2rem; }
     .monnaie strong { display: inline; }
@@ -330,8 +339,9 @@
     .image { aspect-ratio: auto; flex: 1 1 0; min-height: 0; }
     .caisse { display: grid; grid-template-columns: minmax(0, 1fr) 29rem; }
     .grande { height: 100dvh; position: sticky; top: 0; }
-    .caisse form { align-content: center; padding: 1.5rem 2rem; }
-    .ticket { margin-top: 0; }
+    .caisse form { align-content: center; gap: 0.625rem; padding: 0.875rem 2rem; }
+    .ticket { margin-top: 0; padding-bottom: 1.5rem; }
+    .logo-ticket { height: 6.5rem; }
     .caisse .gestes { grid-auto-flow: column; grid-auto-columns: 1fr; }
     .caisse .bord { font-size: 0.9375rem; padding-inline: 0.5rem; }
   }

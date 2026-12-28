@@ -138,6 +138,21 @@ def test_le_bar_recoit_et_ferme(bar, navigateur, taille):
     assert bar.get("/api/soiree").json()["commandes"][-1]["etat"] == "preparation"
     page.goto(f"{bar.base_url}/#/reglages")
     page.get_by_role("region", name="Carte des invités").locator("summary").first.wait_for()
+    # Logo : choisi dans Réglages, il remplace le nom en haut du ticket et s'ajoute à l'accueil
+    page.get_by_label("Fichier du logo").set_input_files(RACINE / "frontend" / "public" / "icone-180.png")
+    page.get_by_text("Logo enregistré").wait_for()
+    client = navigateur.new_page(viewport=dict(zip(("width", "height"), TAILLES[taille])))
+    client.goto(f"{bar.base_url}/invites/{soiree['jeton']}")
+    client.locator("img.enseigne").wait_for()
+    sans_debordement(client)
+    client.get_by_role("link", name="Me taper les hôtes").click()
+    client.locator(".cocktails a").first.click()
+    assert client.locator("img.logo-ticket").evaluate("i => i.decode().then(() => i.naturalWidth)") > 0
+    assert client.locator(".ticket").get_by_text("Bar de la maison").count() == 0
+    sans_debordement(client)
+    if taille == "couchee":                                                  # le ticket et tous ses boutons tiennent sur la tablette
+        assert client.evaluate("document.documentElement.scrollHeight <= window.innerHeight + 1")
+    bar.delete("/api/logo")
     sans_debordement(page)
     bar.post("/api/soiree", json={"ouverte": False})
     dehors = navigateur.new_page()

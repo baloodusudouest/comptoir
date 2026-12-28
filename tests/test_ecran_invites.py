@@ -111,9 +111,27 @@ def test_le_bar_recoit_et_ferme(bar, navigateur, taille):
     ami.post(f"/invites/{soiree['jeton']}/commandes", json={"recette": k["id"], "envie": k["envie"], "prenom": "<b>Nino</b>"})
     page.get_by_text("<b>Nino</b>").first.wait_for(timeout=5500)              # critère 4 : moins de cinq secondes, et du texte, pas du HTML
     assert page.locator("ul[aria-label='Commandes à servir'] > li").count() == avant + 1
-    page.get_by_role("button", name="QR codes").click()
+    page.get_by_role("link", name="Partager le lien").click()                 # vers l'onglet Invités
     codes = page.locator("[data-adresse]")
+    codes.first.wait_for()
     assert codes.first.get_attribute("data-adresse").endswith("/invites/" + soiree["jeton"]) and codes.count() == 2
+    sans_debordement(page)
+    page.get_by_role("button", name="Copier le lien").first.click()
+    page.get_by_text("Lien copié").wait_for()
+    # L'aperçu est la vraie page des invités, sans menu ; accepter un prix n'y commande rien
+    nombre = len(bar.get("/api/soiree").json()["commandes"])
+    for appareil in ("Tablette", "Téléphone"):
+        page.get_by_role("group", name="Appareil montré").get_by_role("button", name=appareil).click()
+        vue = page.frame_locator("iframe[title='Aperçu de la carte des invités']")
+        vue.get_by_role("link", name="Me taper les hôtes").click()
+        vue.locator(".cocktails a").first.click()
+        vue.get_by_role("button", name="J'accepte le prix").click()
+        vue.get_by_text("aucune commande n'est partie").wait_for()
+        assert vue.locator("nav").count() == 0
+        sans_debordement(page)
+    assert len(bar.get("/api/soiree").json()["commandes"]) == nombre
+    page.goto(f"{bar.base_url}/#/au-bar")
+    page.locator("ul[aria-label='Commandes à servir'] > li").first.wait_for()
     sans_debordement(page)
     page.locator("ul[aria-label='Commandes à servir'] > li").last.get_by_role("button", name="Préparer").click()
     page.get_by_text("Étape 1 sur 1").wait_for()

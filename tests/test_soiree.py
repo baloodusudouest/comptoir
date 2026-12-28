@@ -338,3 +338,20 @@ def test_reglages_du_ticket(bar):
         assert bar.put("/api/reglages", json={"adresse_invites": mauvaise}).status_code == 400
     bar.put("/api/reglages", json={"adresse_invites": "", "nom_bar": "  Le   Phare "})
     assert invite().get(f"/invites/{bar.soiree['jeton']}/etat").json()["nom_bar"] == "Le Phare"
+
+
+# ---------------------------------------------------------------- aperçu (onglet Invités)
+
+def test_apercu_reserve_au_bar_et_sans_effet(bar):
+    """L'aperçu marche soirée fermée, avec la session seulement, et ne laisse aucune trace."""
+    assert invite().get("/invites/apercu/etat").status_code == 404
+    bar.post("/api/soiree", json={"ouverte": False})
+    assert invite().get("/invites/apercu/etat").status_code == 404
+    r = bar.get("/invites/apercu/etat")
+    assert r.json()["apercu"] is True and "set-cookie" not in r.headers
+    d = carte(bar, "apercu", "hotes")
+    assert len(d["cocktails"]) == 8 and len({k["prix"][0] for k in d["cocktails"]}) == 8
+    assert carte(bar, "apercu", "hotes") == d
+    assert commander(bar, "apercu", d["cocktails"][0]).json() == {"id": 0}
+    for table in ("commande", "prix_soiree"):
+        assert main.B().un(f"SELECT COUNT(*) n FROM {table}")["n"] == 0

@@ -71,7 +71,7 @@
     erreur = ''
     try {
       const { id } = await appel('commandes', { recette: k.id, envie: k.envie, rang: rang[k.id] ?? 0, prenom })
-      if (!tablette) { try { localStorage.setItem('prenom', prenom) } catch { /* navigation privée */ } }
+      if (!tablette && !etat.apercu) { try { localStorage.setItem('prenom', prenom) } catch { /* navigation privée */ } }
       commande = { id, titre: k.nom, prix, etat: 'attente' }
       if (tablette) prenom = ''
       history.replaceState(null, '', '#')
@@ -84,7 +84,7 @@
   function terminer() { commande = null; liste = null; rang = {}; entrer() }
 
   async function suivreCommande() {
-    if (!commande || tablette || !['attente', 'preparation'].includes(commande.etat) || document.visibilityState !== 'visible') return
+    if (!commande?.id || tablette || !['attente', 'preparation'].includes(commande.etat) || document.visibilityState !== 'visible') return
     try { commande = await appel(`commandes/${commande.id}`) } catch { /* au prochain tour */ }
   }
 
@@ -142,8 +142,9 @@
     <h1>{SUITE[commande.etat][0]}</h1>
     <p class="gros">{commande.titre}</p>
     <p>{SUITE[commande.etat][1]}</p>
+    {#if etat.apercu}<p><strong>Aperçu : aucune commande n'est partie.</strong></p>{/if}
     {#if commande.etat !== 'annulee'}<p class="du">{@render caisse(44)}À payer : <strong>{commande.prix}</strong></p>{/if}
-    {#if tablette || !['attente', 'preparation'].includes(commande.etat)}
+    {#if tablette || etat.apercu || !['attente', 'preparation'].includes(commande.etat)}
       <button class="plein" onclick={terminer}>{tablette ? 'Au suivant' : 'Revoir la carte'}</button>
     {/if}
   </main>

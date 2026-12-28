@@ -3,7 +3,7 @@
 Version 0.4 du dossier, 14/11/2026. Écrit après un grill (questions de cadrage), puis revu après un passage au conseil (cinq avis indépendants, relecture croisée, synthèse).
 Couleur : prune `#974e89` (0.11.0 ; l'ambre est retiré, l'orange est réservé aux alertes).
 
-**Écran principal : Au bar** (`ECRAN_PRINCIPAL` dans `frontend/src/lib/config.js`) : « un cocktail ce soir » est le geste répété ; l'appli s'ouvre dessus quand l'adresse est vide. Menu : À traiter (avec son nombre), Au bar, Cocktails, Mon bar, Connexion, Réglages.
+**Écran principal : Au bar** (`ECRAN_PRINCIPAL` dans `frontend/src/lib/config.js`) : « un cocktail ce soir » est le geste répété ; l'appli s'ouvre dessus quand l'adresse est vide. Menu : À traiter (avec son nombre), Au bar, Invités, Cocktails, Mon bar, Connexion, Réglages.
 
 Version publique : les valeurs réelles (adresses, noms, chemins) passent par les variables de la stack, jamais par ce dépôt.
 

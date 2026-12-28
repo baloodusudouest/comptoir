@@ -484,7 +484,7 @@ def test_ordre_du_menu_et_rail(navigateur, adresse, taille):
     page, erreurs = ouvrir(navigateur, adresse, taille, "mon-bar")
     entrees = page.locator("nav[aria-label=Sections] > a")
     noms = [e.get_attribute("aria-label").split(",")[0] for e in entrees.all()]
-    assert noms == ["À traiter", "Au bar", "Cocktails", "Mon bar", "Connexion", "Réglages"]    # À traiter d'abord, Réglages en dernier
+    assert noms == ["À traiter", "Au bar", "Invités", "Cocktails", "Mon bar", "Connexion", "Réglages"]    # À traiter d'abord, Réglages en dernier
     assert page.locator("nav[aria-label=Sections] > a[aria-current=page]").get_attribute("aria-label") == "Mon bar"
     if taille == "pc":
         rail = page.get_by_role("navigation", name="Sections")

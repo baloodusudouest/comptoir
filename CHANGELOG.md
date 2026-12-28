@@ -1,5 +1,16 @@
 # Journal des versions
 
+## 0.23.0 — 28 décembre 2026 (l'onglet Invités)
+### Demande du propriétaire
+- Un onglet pour voir la carte comme un invité et partager son lien. L'invité, lui, n'a que sa page, sans menu.
+### Écrans
+- Nouvel onglet « Invités » : ouvrir ou fermer la soirée, QR codes et liens (Partager quand l'appareil le permet, Copier le lien), et aperçu de la carte en taille téléphone ou tablette.
+- L'aperçu est la vraie page des invités ; il marche soirée fermée, et accepter un prix n'y commande rien.
+- Au bar garde les commandes ; les QR codes passent dans l'onglet Invités.
+### Serveur
+- `/invites/apercu` : ouvert par la session de Comptoir seulement, il ne garde ni prix ni commande.
+- Jamais essayé sur la vraie installation : le partage depuis l'iPhone (il demande l'adresse en HTTPS), l'aperçu dans le cadre de l'Anneau.
+
 ## 0.22.0 — 28 décembre 2026 (on paie en gages, et ça se voit)
 ### Demandes du propriétaire
 - Carte des invités : dire clairement que le prix est un gage, avec une caisse enregistreuse.

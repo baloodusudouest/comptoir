@@ -5,12 +5,13 @@
   // puis « Connexion » et « Réglages » en dernier. L'appli s'ouvre sur Au bar (ECRAN_PRINCIPAL, lib/config.js) quand
   // l'adresse est vide : « un cocktail ce soir » est le geste répété. Une adresse précise ouvre toujours l'écran demandé.
   // Adresses : #/au-bar · #/cocktails · #/cocktails/lieux · #/cocktails/conseils · #/cocktails/conseils/5 · #/cocktails/images · #/cocktail/12 ·
-  // #/cocktail/12/preparer (plein écran, sans rail) · #/mon-bar · #/a-traiter · #/a-traiter/recette · #/connexion · #/reglages
+  // #/cocktail/12/preparer (plein écran, sans rail) · #/invites · #/mon-bar · #/a-traiter · #/a-traiter/recette · #/connexion · #/reglages
   import { onMount, tick } from 'svelte'
   import { fade } from 'svelte/transition'
   import Martini from '@lucide/svelte/icons/martini'
   import BookOpen from '@lucide/svelte/icons/book-open'
   import Wine from '@lucide/svelte/icons/wine'
+  import PartyPopper from '@lucide/svelte/icons/party-popper'
   import Inbox from '@lucide/svelte/icons/inbox'
   import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal'
   import Plug from '@lucide/svelte/icons/plug'
@@ -27,6 +28,7 @@
   import Cocktails from './pages/Cocktails.svelte'
   import Fiche from './pages/Fiche.svelte'
   import Preparer from './pages/Preparer.svelte'
+  import Invites from './pages/Invites.svelte'
   import MonBar from './pages/MonBar.svelte'
   import ATraiter from './pages/ATraiter.svelte'
   import Reglages from './pages/Reglages.svelte'
@@ -35,6 +37,7 @@
   const onglets = [
     { page: 'a-traiter', nom: 'À traiter', icone: Inbox },
     { page: 'au-bar', nom: 'Au bar', icone: Martini },
+    { page: 'invites', nom: 'Invités', icone: PartyPopper },      // 0.23.0 : ce que voient les invités, et le lien à partager
     { page: 'cocktails', nom: 'Cocktails', icone: BookOpen },
     { page: 'mon-bar', nom: 'Mon bar', icone: Wine },
     { page: 'connexion', nom: 'Connexion', icone: Plug },
@@ -137,6 +140,8 @@
             <Fiche id={route.fiche} {session} />
           {:else if route.page === 'cocktails'}
             <Cocktails sous={route.sous} detail={route.detail} images={session.images} />
+          {:else if route.page === 'invites'}
+            <Invites />
           {:else if route.page === 'mon-bar'}
             <MonBar />
           {:else if route.page === 'a-traiter'}

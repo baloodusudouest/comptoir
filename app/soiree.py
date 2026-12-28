@@ -171,6 +171,9 @@ def choisir(cartes: dict[int, dict], envie: str, tour: int, graine: str, pause: 
 
 # ================================================================ soirées, prix, commandes
 
+APERCU = {"id": 0, "graine": "apercu"}      # la carte vue depuis l'onglet Invités : rien n'est gardé, rien n'est commandé
+
+
 class Soirees:
     def __init__(self, base: Base, horloge=time.time):
         self.base, self.maintenant = base, horloge
@@ -269,7 +272,7 @@ class Soirees:
         """Deux prix par carte : celui affiché, et celui de « Changer de prix ». Tirés une fois, gardés jusqu'à la fermeture ;
         les prix les moins sortis passent d'abord, pour que huit cartes ne se répètent pas."""
         r = regles()
-        res = {}
+        res, apercu = {}, {}
         with self.base.transaction():
             listes: dict[str, list[str]] = {}
             for p in self.base.lire("SELECT famille, texte FROM prix ORDER BY id"):
@@ -281,15 +284,17 @@ class Soirees:
                     "SELECT texte FROM prix_soiree WHERE soiree_id = ? AND recette_id = ? AND sorte = ? ORDER BY rang", soiree["id"], recette, sorte)]
                 if not deja:
                     sortis = {x["texte"]: x["n"] for x in self.base.lire(
-                        "SELECT texte, COUNT(*) n FROM prix_soiree WHERE soiree_id = ? GROUP BY texte", soiree["id"])}
+                        "SELECT texte, COUNT(*) n FROM prix_soiree WHERE soiree_id = ? GROUP BY texte", soiree["id"])} or apercu
                     # famille vidée dans Réglages : les prix ordinaires prennent le relais
                     liste = list(listes.get(sorte) or listes.get("") or ["1 merci, dit avec le cœur"])
                     _hasard(soiree["graine"], recette, sorte).shuffle(liste)
                     liste.sort(key=lambda t: sortis.get(t, 0))
                     deja = liste[:2]
-                    for rang, texte in enumerate(deja):
+                    for rang, texte in enumerate(deja if soiree["id"] else []):      # aperçu : rien n'est gardé
                         self.base.ecrire("INSERT INTO prix_soiree (soiree_id, recette_id, sorte, rang, texte) VALUES (?, ?, ?, ?, ?)",
                                          soiree["id"], recette, sorte, rang, texte)
+                    if not soiree["id"]:
+                        apercu.update({t: apercu.get(t, 0) + 1 for t in deja})
                 res[(recette, envie)] = deja
         return res
 

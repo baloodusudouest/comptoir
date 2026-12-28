@@ -1912,7 +1912,12 @@ def _cartes_invites() -> dict[int, dict]:
     return res
 
 
+JETON_APERCU = "apercu"                  # pas un jeton : l'onglet Invités, avec la session du bar (0.23.0)
+
+
 def _invite(jeton: str, request: Request) -> tuple[dict, bool, str]:
+    if jeton == JETON_APERCU and ETAT["sessions"].connecte(request.cookies):
+        return soiree.APERCU, False, ""
     entree = S().entrer(jeton)
     if not entree:
         raise HTTPException(404, "Le bar est fermé.")
@@ -1928,10 +1933,10 @@ def _commande_vue(c: dict | None) -> dict | None:
 def invites_etat(jeton: str, request: Request):
     s, tablette, numero = _invite(jeton, request)
     presentes = {e for c in _cartes_invites().values() for e in c["envies"]}
-    r = JSONResponse({"nom_bar": R().get("nom_bar"), "tablette": tablette,
+    r = JSONResponse({"nom_bar": R().get("nom_bar"), "tablette": tablette, "apercu": not s["id"],
                       "envies": [{k: e[k] for k in ("id", "nom", "reponse")} for e in soiree.regles()["envies"] if e["id"] in presentes],
                       "commande": _commande_vue(S().en_cours(s, numero))})
-    if not tablette and not numero:
+    if s["id"] and not tablette and not numero:
         r.set_cookie(COOKIE_INVITE, secrets.token_urlsafe(16), max_age=soiree.DUREE_S, path="/invites", httponly=True,
                      samesite="strict", secure=en_https(request))
     return r
@@ -1971,7 +1976,7 @@ def invites_image(jeton: str, nom: str, request: Request):
 @app.post("/invites/{jeton}/commandes", status_code=201)
 def invites_commander(jeton: str, request: Request, corps: dict = Body(...)):
     s, tablette, numero = _invite(jeton, request)
-    if not tablette and not numero:
+    if s["id"] and not tablette and not numero:
         raise HTTPException(400, "Ton téléphone refuse les cookies : passe ta commande sur la tablette du bar.")
     rid, envie, rang = corps.get("recette"), corps.get("envie"), corps.get("rang", 0)
     if type(rid) is not int or type(rang) is not int:
@@ -1979,6 +1984,8 @@ def invites_commander(jeton: str, request: Request, corps: dict = Body(...)):
     c = _cartes_invites().get(rid)
     if not c or envie not in c["envies"]:
         raise HTTPException(409, "Trop tard : le bar ne peut plus faire ce cocktail. Choisis-en un autre.")
+    if not s["id"]:
+        return {"id": 0}                                     # aperçu : le bar ne reçoit rien
     try:
         id_ = S().commander(s, tablette, numero, c, envie, rang, corps.get("prenom"))
     except soiree.Refus as exc:

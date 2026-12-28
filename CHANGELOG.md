@@ -1,5 +1,20 @@
 # Journal des versions
 
+## 0.19.0 — 28 décembre 2026 (une grande bouteille et des mignonnettes)
+### Demande du propriétaire
+- Quand un cocktail a plusieurs alcools : une grande bouteille pour le principal, des mignonnettes à côté pour les autres, chacune avec son nom.
+### Images
+- La grande bouteille est celle de l'alcool versé en plus grande quantité ; à égalité, le spiritueux.
+- Trois mignonnettes au plus, les plus versées. Deux alcools du même nom (deux rhums) ne font qu'une bouteille.
+- Avec des mignonnettes, deux fruits ou garnitures au plus sur la table, pour garder de la place.
+- Vingt alcools de plus ont une étiquette (sureau, falernum, gingembre, vermouth…).
+- Essai sur le PC : 56 mots justes sur 56, jusqu'à quatre bouteilles. Un verre haut sur deux a encore été dessiné avec un pied.
+- Un seul alcool : rien ne change. Les images déjà faites changent avec « Refaire ».
+### Serveur
+- Cocktails › Images : le nombre d'images traitées pouvait être en retard d'une image sur la file ; corrigé.
+- Règles en version 3. L'empreinte ne change pas : corriger une quantité ne refait pas l'image, même si la grande bouteille devrait changer.
+- Jamais essayé sur la vraie installation : l'image demandée depuis Comptoir (l'essai du PC employait les mêmes phrases).
+
 ## 0.18.0 — 28 décembre 2026 (le nom de l'alcool sur l'étiquette)
 ### Demande du propriétaire
 - Marquer l'alcool sur l'étiquette de la bouteille dans les images générées.

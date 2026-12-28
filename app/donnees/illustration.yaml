@@ -235,3 +235,24 @@ ingredients:
   prosecco: {etiquette: "PROSECCO"}
   cremant: {etiquette: "CREMANT"}
   cava: {etiquette: "CAVA"}
+  # Alcools surtout servis en petite quantité : ils arrivent en mignonnette (0.19.0)
+  vermouth: {bouteille: "vermouth", etiquette: "VERMOUTH"}
+  hydromel: {bouteille: "golden mead", etiquette: "HYDROMEL"}
+  liqueur-sureau: {bouteille: "pale elderflower liqueur", etiquette: "SUREAU"}
+  falernum: {bouteille: "pale golden spiced syrup liqueur", etiquette: "FALERNUM"}
+  liqueur-gingembre: {bouteille: "golden ginger liqueur", etiquette: "GINGEMBRE"}
+  punsch: {bouteille: "golden punch liqueur", etiquette: "PUNSCH"}
+  mastiha: {bouteille: "clear mastic liqueur", etiquette: "MASTIHA"}
+  kummel: {bouteille: "clear caraway liqueur", etiquette: "KUMMEL"}
+  liqueur-vanille: {bouteille: "golden vanilla liqueur", etiquette: "VANILLE"}
+  allspice-dram: {bouteille: "dark brown spiced liqueur", etiquette: "PIMENT"}
+  liqueur-caramel: {bouteille: "amber caramel liqueur", etiquette: "CARAMEL"}
+  liqueur-bergamote: {bouteille: "pale yellow bergamot liqueur", etiquette: "BERGAMOTE"}
+  liqueur-miel: {bouteille: "amber honey liqueur", etiquette: "MIEL"}
+  liqueur-whisky: {bouteille: "amber whisky liqueur", etiquette: "WHISKY"}
+  liqueur-the: {bouteille: "amber tea liqueur", etiquette: "LIQUEUR"}
+  creme-de-citron: {bouteille: "yellow lemon liqueur", etiquette: "CITRON"}
+  creme-de-chataigne: {bouteille: "brown chestnut liqueur", etiquette: "CHATAIGNE"}
+  creme-de-prune: {bouteille: "dark plum liqueur", etiquette: "PRUNE"}
+  creme-de-figue: {bouteille: "dark fig liqueur", etiquette: "FIGUE"}
+  creme-de-noyaux: {bouteille: "red almond liqueur", etiquette: "NOYAUX"}

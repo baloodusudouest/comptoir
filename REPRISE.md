@@ -2,6 +2,8 @@
 
 À lire en premier ; mis à jour dans le même commit que le code.
 
+> **0.19.0 (28/12/2026)** : grande bouteille et mignonnettes (`illustration._bouteilles`, volumes par `CL_PAR_UNITE`, `PETITES_MAX` 3). Phrase = formulation A de l'essai du 28/12 (`sonde-comptoir-images-5.ps1`) ; la B (composition imposée) changeait 7 verres sur 10, ne pas la reprendre. `unite` est lue avec les lignes. Jamais essayé depuis Comptoir sur la vraie installation.
+>
 > **0.18.0 (28/12/2026)** : nom de l'alcool sur l'étiquette (`etiquette` dans `illustration.yaml`, 10 signes au plus, sans accent ni marque ; test dédié). `illustration._phrases` : formulation B de l'essai du 28/12 (étiquette entière 10 sur 10), sauf `haut` qui garde la A (la B lui dessine un pied, 2 sur 2) ; sans étiquette, l'ancienne phrase. L'empreinte ne change pas : les images d'avant restent jusqu'à « Refaire ». Contrôle possible en tranche 3 : qwen2.5vl a bien lu les 20 étiquettes (7 s). Jamais essayé depuis Comptoir sur la vraie installation.
 >
 > **0.17.0 (28/12/2026)** : images par lots. `Illustrateur` réécrit autour de la table `image_file` (`lot` 0 : depuis une fiche, passe devant ; 1 : lot). `_une()` fait une image et rend `None` (file vide), `""` ou un message de pause. `PCAbsent` (rien n'est parti) et `LiaisonCoupee` (trois fois, puis ratée) gardent un lot en tête de file ; `reprendre()` au démarrage et après chaque demande, `arreter()` avant la fermeture de la base. La ligne quitte `image_file` seulement une fois l'image faite ou ratée. Écrans : `modeChoix` dans `Cocktails.svelte`, prop `choix` de `CarteCocktail`, `connexion/ExtrasImages.svelte`, `lib/images.js`. Reste de la tranche 2 : la plage de nuit et le réveil (la file en base est faite). Jamais essayé sur la vraie installation.

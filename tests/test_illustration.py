@@ -24,7 +24,7 @@ def demande(titre, lignes, **infos):
     for t in lignes:
         ligne = lire_ligne(t)
         ing = rapprocher(ARBRE, ligne)
-        res.append({"ingredient": ing, "nom": ligne.nom, "quantite": ligne.quantite,
+        res.append({"ingredient": ing, "nom": ligne.nom, "quantite": ligne.quantite, "unite": ligne.unite,
                     "facultatif": ligne.facultatif or bool(ing and ARBRE.noeuds[ing].garniture)})
     return illustration.preparer(titre, res, {{"verre": "Verre", "deco": "Déco"}[k]: v for k, v in infos.items()}, ARBRE)
 
@@ -59,7 +59,8 @@ def test_couleur_tue_quand_un_ingredient_inconnu_peut_la_changer():
 def test_verre_deco_table_et_bouteille():
     d = demande("Négroni", ["3 cl de gin", "3 cl de Campari", "3 cl de vermouth rouge"], verre="old-fashioned", deco="zeste d'orange")
     assert "in a short wide tumbler glass" in d.consigne and "Garnished with an orange peel." in d.consigne
-    assert "on the table: an orange." in d.consigne and "bottle of gin" in d.consigne and 'the single word "GIN"' in d.consigne
+    assert "On the table: an orange." in d.consigne and "bottle of gin" in d.consigne and 'wide cream paper label reads "GIN"' in d.consigne
+    assert "two tiny miniature bottles" in d.consigne and d.consigne.index('"BITTER"') < d.consigne.index('"VERMOUTH"')
     d = demande("Margarita", ["4 cl de tequila", "2 cl de jus de citron vert"], verre="coupe", deco="verre givré au sel, rondelle de citron vert")
     assert "a salt rim and a lime wheel" in d.consigne and "lemon" not in d.consigne      # un citron vert n'est pas aussi un citron
     d = demande("Fraisier", ["4 fraises", "jus de citron", "basilic", "eau gazeuse"])
@@ -271,6 +272,29 @@ def test_etiquette_courte_en_majuscules_sans_accent_ni_marque():
     for id_, r in illustration.regles()["ingredients"].items():
         if r.get("bouteille") or "etiquette" in r:
             assert re.fullmatch(r"[A-Z ]{3,10}", r["etiquette"]) and r["etiquette"] not in marques, id_
+
+
+@pytest.mark.parametrize("lignes, grande, petites", [
+    (["2 cl de crème de cassis", "10 cl de champagne"], "CHAMPAGNE", ["CASSIS"]),
+    (["2 traits d'absinthe", "6 cl de cognac"], "COGNAC", ["ABSINTHE"]),                       # deux traits ne font pas 2 cl
+    (["3 cl de triple sec", "3 cl de rhum blanc"], "RHUM", ["TRIPLE SEC"]),                    # à égalité : le spiritueux
+    (["4 cl de rhum blanc", "2 cl de rhum brun", "2 cl de curaçao"], "RHUM", ["CURACAO"]),     # un seul RHUM
+    (["5 cl de vodka", "1 cl de gin", "2 cl de tequila", "2 cl de rhum blanc", "2 cl de triple sec"], "VODKA", ["TEQUILA", "RHUM", "TRIPLE SEC"]),
+])
+def test_grande_bouteille_et_mignonnettes(lignes, grande, petites):
+    c = demande("Essai", lignes, verre="coupe").consigne
+    assert re.findall(r'"([A-Z ]+)"', c) == [grande, *petites]
+    assert c.index("one large glass bottle") < c.index("tiny miniature") and "no letters" not in c
+
+
+def test_mignonnettes_laissent_deux_elements_au_plus_sur_la_table():
+    c = demande("Essai", ["4 cl de gin", "2 cl de Campari", "2 cl de jus d'orange", "2 cl de jus de citron", "2 cl de jus d'ananas"]).consigne
+    assert len(re.search(r"On the table: ([^.]+)\.", c)[1].split(", ")) == 2
+
+
+def test_quantite_corrigee_ne_change_pas_l_empreinte_meme_si_la_grande_bouteille_change():
+    a, b = demande("Essai", ["4 cl de gin", "2 cl de vodka"]), demande("Essai", ["2 cl de gin", "4 cl de vodka"])
+    assert a.empreinte == b.empreinte and a.consigne != b.consigne
 
 
 def test_sans_alcool_ni_bouteille_ni_lettres():

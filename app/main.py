@@ -1051,7 +1051,7 @@ def _demande_illustration(recette_id: int) -> illustration.Demande | None:
     r = B().un("SELECT titre, infos FROM recette WHERE id = ?", recette_id)
     if not r:
         return None
-    lignes = B().lire("SELECT ingredient, nom, quantite, facultatif FROM ligne WHERE recette_id = ? ORDER BY ordre", recette_id)
+    lignes = B().lire("SELECT ingredient, nom, quantite, unite, facultatif FROM ligne WHERE recette_id = ? ORDER BY ordre", recette_id)
     return illustration.preparer(r["titre"], lignes, json.loads(r["infos"] or "{}"), ETAT["arbre"])
 
 
@@ -1112,13 +1112,14 @@ TRAITEES_MAX = 200                                       # lignes rendues ; les 
 @app.get("/api/images")
 def suivi_images(depuis: float = 0):
     """Cocktails › Images (0.16.0) : l'image en cours, la file, et ce que le PC a traité après `depuis` (secondes depuis 1970)."""
+    file = ETAT["images"].file()                # en premier : une image finie entre-temps est déjà dans les nombres
     n = B().un("SELECT count(*) AS total, count(nom) AS reussies FROM image_traitee WHERE le > ?", depuis)
     lignes = B().lire("""SELECT t.id, t.titre, t.message, t.secondes, t.le, t.nom IS NOT NULL AS reussie, r.id AS recette, r.illustration, r.photo
                          FROM image_traitee t LEFT JOIN recette r ON r.id = t.recette_id AND r.titre = t.titre
                          WHERE t.le > ? ORDER BY t.id DESC LIMIT ?""", depuis, TRAITEES_MAX)
     c = B().un("SELECT count(*) AS recettes, count(illustration) AS avec, count(DISTINCT illustration) AS images FROM recette")
     m = B().un("SELECT avg(secondes) AS s FROM (SELECT secondes FROM image_traitee WHERE nom IS NOT NULL ORDER BY id DESC LIMIT 20)")
-    return {**ETAT["images"].file(), "total": n["total"], "reussies": n["reussies"], "recettes": c["recettes"], "avec_image": c["avec"], "images": c["images"],
+    return {**file, "total": n["total"], "reussies": n["reussies"], "recettes": c["recettes"], "avec_image": c["avec"], "images": c["images"],
             "secondes_par_image": round(m["s"] or SECONDES_PAR_IMAGE, 1),
             "traitees": [{**x, "reussie": bool(x["reussie"]), "photo": bool(x["photo"]),
                           "le": datetime.fromtimestamp(x["le"]).astimezone().isoformat(timespec="seconds")} for x in lignes]}
@@ -1622,7 +1623,7 @@ TEXTES_SOURCES = {
                 "ecrit": "Rien : sa proposition attend que tu la valides ou la corriges.",
                 "reglage": "COMPTOIR_MISTRAL_CLE"},
     "images": {"role": "Fabrique l'image d'un cocktail sur ton clic, avec la carte graphique du PC. PC éteint : les images cochées en nombre attendent son retour.",
-               "lit": "Une phrase en anglais : le verre, la couleur, les fruits et l'alcool du cocktail (écrit sur l'étiquette). Ni le livre, ni sa photo.",
+               "lit": "Une phrase en anglais : le verre, la couleur, les fruits et les alcools du cocktail (écrits sur les étiquettes). Ni le livre, ni sa photo.",
                "ecrit": "Rien sur le PC. L'image rendue est gardée dans le dossier de données de Comptoir.",
                "reglage": "COMPTOIR_IMAGES_URL"},
     "livres": {"lit": "Les livres de cocktails que tu déposes en EPUB : le texte de chaque recette, ses pages du livre papier, "

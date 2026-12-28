@@ -20,8 +20,13 @@ import yaml
 from .ingredients import Arbre, normaliser
 
 FICHIER = Path(__file__).parent / "donnees" / "illustration.yaml"
-VERSION_REGLES = 2              # 2 : le nom de l'alcool sur l'étiquette (0.18.0)
+VERSION_REGLES = 3              # 2 : le nom de l'alcool sur l'étiquette (0.18.0) ; 3 : mignonnettes des autres alcools (0.19.0)
 ELEMENTS_MAX = 4
+ELEMENTS_AVEC_PETITES = 2       # les mignonnettes prennent la place
+PETITES_MAX = 3
+# Volume en cl, pour savoir quel alcool domine (mêmes valeurs que l'écran, donnees.svelte.js) ; « compléter » : pas de volume
+CL_PAR_UNITE = {"cl": 1, "shot": 3, "cuillère à soupe": 1.5, "cuillère à café": 0.5, "cuillère de bar": 0.5, "cuillère": 0.5,
+                "trait": 0.1, "goutte": 0.005, "pinte": 50, "tasse": 25, "verre": 12}
 # Ordre de ce qu'on pose sur la table : ce qui fait reconnaître le cocktail d'abord
 ORDRE = {"jus": 0, "epices": 1, "garnitures": 2, "laitiers": 3, "sodas": 4, "liqueurs": 5, "sirops": 6}
 PRESENTS = {"poivre", "sel", "sucre"}           # « toujours là », mais jolis sur la table quand la recette les cite
@@ -122,10 +127,34 @@ def _couleur(utiles: list[tuple[dict, dict]], inconnus: bool) -> str | None:
 STYLE = "Dark warm brown background, visible brush strokes, rich colours, simple shapes, vintage cocktail book illustration."
 
 
-def _phrases(verre_id: str, verre: str, scene: str, bouteille: str | None, etiquette: str | None) -> list[str]:
+def _bouteilles(alcools: list[tuple[dict, dict, str]]) -> tuple[dict | None, list[dict]]:
+    """La grande bouteille (l'alcool versé en plus grande quantité ; à égalité, le spiritueux, puis l'ordre de la recette) et les
+    mignonnettes des autres, une par nom, les trois plus versées au plus, dans l'ordre de la recette."""
+    rang = {"spiritueux": 0, "vins": 1, "liqueurs": 2}
+    trouves = [(-(l.get("quantite") or 0) * CL_PAR_UNITE.get(l.get("unite") or "", 0), rang[c], i, r)
+               for i, (l, r, c) in enumerate(alcools) if c in rang and r.get("bouteille")]
+    if not trouves:
+        return None, []
+    trouves.sort(key=lambda t: (not t[3].get("etiquette"), *t[:3]))
+    grande, vus, petites = trouves[0], {trouves[0][3].get("etiquette")}, []
+    for t in trouves[1:]:
+        if t[3].get("etiquette") and t[3]["etiquette"] not in vus:
+            vus.add(t[3]["etiquette"])
+            petites.append(t)
+    return grande[3], [t[3] for t in sorted(petites[:PETITES_MAX], key=lambda t: t[2])]
+
+
+def _phrases(verre_id: str, verre: str, scene: str, grande: dict | None, petites: list[dict]) -> list[str]:
     """Phrases telles qu'essayées sur le PC : ne pas les retoucher sans un nouvel essai.
     Avec une étiquette, plus de « no text, no letters » : cela contredirait le mot demandé (essai du 28/12/2026)."""
     debut = f"Gouache painted illustration of one cocktail in {verre}"
+    bouteille, etiquette = (grande["bouteille"], grande.get("etiquette")) if grande else (None, None)
+    if etiquette and petites:                               # essai du 28/12/2026 : 28 mots justes sur 28, jusqu'à 4 bouteilles
+        combien = ("one tiny miniature bottle", "two tiny miniature bottles", "three tiny miniature bottles")[len(petites) - 1]
+        liste = ", ".join(f'a miniature of {r["bouteille"]} whose label reads "{r["etiquette"]}"' for r in petites)
+        return [f"{debut}.", scene, f'Behind the glass, one large glass bottle of {bouteille} whose wide cream paper label reads "{etiquette}" in large bold black capital letters.',
+                f"Beside the glass, {combien}, much smaller than the glass, with cream paper labels in bold black capital letters: {liste}.",
+                "Exactly one cocktail glass, square composition. No people, no hands.", STYLE]
     if bouteille and etiquette and verre_id != "haut":      # formulation B : 10 étiquettes entières sur 10
         return [f"{debut} standing in front of one glass bottle of {bouteille}. The bottle faces the viewer and its wide cream paper label "
                 f'is fully visible beside the glass, with the single word "{etiquette}" hand-painted in large bold black capital letters.',
@@ -139,7 +168,7 @@ def _phrases(verre_id: str, verre: str, scene: str, bouteille: str | None, etiqu
 
 def preparer(titre: str, lignes: list[dict], infos: dict, arbre: Arbre) -> Demande | None:
     """La demande pour une recette ; None si aucun ingrédient n'est connu (il n'y aurait rien à montrer).
-    `lignes` : {ingredient, nom, quantite, facultatif}."""
+    `lignes` : {ingredient, nom, quantite, unite, facultatif}."""
     connues = [(l, _regle(arbre, l["ingredient"])) for l in lignes if l["ingredient"] in arbre.noeuds]
     if not connues:
         return None
@@ -160,13 +189,9 @@ def preparer(titre: str, lignes: list[dict], infos: dict, arbre: Arbre) -> Deman
     visibles += [(8, i, f) for i, f in enumerate(_fruits(infos.get("Déco", "")))]       # le fruit de la déco, s'il reste de la place
     elements = list(dict.fromkeys(v for _, _, v in sorted(visibles)))[:ELEMENTS_MAX]
     decore = deco(infos.get("Déco", "")) or deco(", ".join(l["nom"] or "" for l in lignes if l["ingredient"] in ("zeste", "rondelle", "cerise", "olive")))
-    # Une seule bouteille : le spiritueux, sinon le vin, sinon la liqueur
-    bouteille = etiquette = None
-    for categorie in ("spiritueux", "vins", "liqueurs"):
-        trouvee = next((r for l, r in utiles if noeud(l).categorie == categorie and r.get("bouteille")), None)
-        if trouvee:
-            bouteille, etiquette = trouvee["bouteille"], trouvee.get("etiquette")
-            break
+    grande, petites = _bouteilles([(l, r, noeud(l).categorie) for l, r in utiles])
+    if petites:
+        elements = elements[:ELEMENTS_AVEC_PETITES]
 
     scene = []
     if couleur:
@@ -174,8 +199,8 @@ def preparer(titre: str, lignes: list[dict], infos: dict, arbre: Arbre) -> Deman
     if decore:
         scene.append(f"Garnished with {' and '.join(decore)}.")
     if elements:
-        scene.append(f"Around the glass on the table: {', '.join(elements)}.")
-    p = _phrases(verre_id, verre, " ".join(scene), bouteille, etiquette)
+        scene.append(f"{'On' if petites else 'Around the glass on'} the table: {', '.join(elements)}.")
+    p = _phrases(verre_id, verre, " ".join(scene), grande, petites)
     identite = {"nom": normaliser(titre), "ingredients": sorted({l["ingredient"] for l, _ in connues if not noeud(l).toujours_la}),
                 "verre": verre_id, "deco": decore}
     empreinte = hashlib.sha256(json.dumps(identite, sort_keys=True).encode()).hexdigest()[:20]

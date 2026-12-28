@@ -246,16 +246,26 @@ def test_dire_pourquoi(bar, navigateur, taille):
     for envie in ("loin", "hotes"):                                           # le plus haut des tickets : logo et coupon
         page.goto(f"{adresse}#{envie}")
         page.locator(".cocktails a").first.click()
-        page.get_by_role("button", name="Rejouer (1 fois)").click(timeout=8000)
+        page.get_by_role("button", name="Rejouer (1 fois)").wait_for(timeout=8000)
+        _pire_ticket(page, taille, f"premier-{envie}")
+        page.get_by_role("button", name="Rejouer (1 fois)").click()
         page.get_by_label("Coupon à détacher").wait_for(timeout=8000)
-        page.wait_for_timeout(900)
-        sans_debordement(page)
-        if taille == "couchee":
-            assert page.evaluate("document.documentElement.scrollHeight <= window.innerHeight + 1"), envie
+        _pire_ticket(page, taille, f"pire-{envie}")
     page.goto(f"{adresse}#moment")
     page.get_by_text("étoiles dans le livre").first.wait_for()
     _voir(page, f"moment-{taille}")
     bar.delete("/api/logo")
+
+
+def _pire_ticket(page, taille, nom):
+    """Le prix livré le plus long et un nom sur deux lignes : tout tient encore sur la tablette couchée, quel que soit le tirage."""
+    page.wait_for_timeout(900)
+    page.locator(".total").evaluate("e => e.textContent = 'Commander le prochain verre avec ta voix de téléphone rose'")
+    page.locator(".ticket h1").evaluate("e => e.textContent = '1 Daiquiri de la grande maison du port'")
+    sans_debordement(page)
+    _voir(page, f"{nom}-{taille}")
+    if taille == "couchee":
+        assert page.evaluate("document.documentElement.scrollHeight - window.innerHeight") <= 1, nom
 
 
 def _voir(page, nom):

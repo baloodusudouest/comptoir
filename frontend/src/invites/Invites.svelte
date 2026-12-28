@@ -277,7 +277,7 @@
             {@render dessin('loin', '34', 4)}
             <div><dt>Destination</dt><dd>{k.destination.nom}</dd></div>
           </dl>
-          <p>{k.destination.ne ? "C'est là qu'il a été créé." : "C'est là que son nom t'emmène."}</p>
+          <p class="pourquoi">{k.destination.ne ? "C'est là qu'il a été créé." : "C'est là que son nom t'emmène."}</p>
         {/if}
         {#if k.coeur}<p class="avec-caisse">{@render coeur(18)}Coup de cœur du bar</p>
         {:else if k.etoiles}<p>{k.etoiles} étoiles dans le livre</p>{/if}
@@ -289,7 +289,7 @@
         {/if}
         <hr />
         <p class="deux"><span class="avec-caisse">{@render caisse(28)}Total à payer</span><span>0,00 €</span></p>
-        <p>À la place des euros, tu dois&nbsp;:</p>
+        <p class="doit">À la place des euros, tu dois&nbsp;:</p>
         <p class="total" aria-live="polite">{prix}</p>
         <hr />
         <p class="centre">Allergie ou doute ? Demande avant.</p>
@@ -426,11 +426,13 @@
     .caisse { display: grid; grid-template-columns: minmax(0, 1fr) 29rem; }
     .grande { height: 100dvh; position: sticky; top: 0; }
     .caisse form { align-content: center; gap: 0.625rem; padding: 0.875rem 2rem; }
-    .ticket { margin-top: 0; padding-bottom: 1.5rem; }
+    .ticket { margin-top: 0; padding: 0.875rem 1.25rem 1.375rem; gap: 0.375rem; }
+    .ticket .total { font-size: 2.125rem; }
     .coupon { margin-top: -0.625rem; }
     .avec-coupon .logo-ticket { height: 4rem; }
-    .avec-coupon .tva { display: none; }                /* le coupon prend sa place */
-    .logo-ticket { height: 6.5rem; }
+    .avec-coupon .tva, .avec-coupon .pourquoi, .avec-coupon .doit { display: none; }      /* le coupon prend leur place */
+    .ticket.avec-coupon { padding-bottom: 0.75rem; }
+    .logo-ticket { height: 5rem; }
     .caisse .gestes { grid-auto-flow: column; grid-auto-columns: 1fr; }
     .caisse .bord { font-size: 0.9375rem; padding-inline: 0.5rem; }
   }

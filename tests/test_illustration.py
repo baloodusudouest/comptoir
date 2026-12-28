@@ -1,5 +1,6 @@
 """0.14.0 : illustration d'un cocktail fabriquée par le PC. Règles (sans IA), appel du PC (clé, secours, pannes), fiche, réimport."""
 import json
+import re
 import sqlite3
 import threading
 import time
@@ -58,7 +59,7 @@ def test_couleur_tue_quand_un_ingredient_inconnu_peut_la_changer():
 def test_verre_deco_table_et_bouteille():
     d = demande("Négroni", ["3 cl de gin", "3 cl de Campari", "3 cl de vermouth rouge"], verre="old-fashioned", deco="zeste d'orange")
     assert "in a short wide tumbler glass" in d.consigne and "Garnished with an orange peel." in d.consigne
-    assert "on the table: an orange." in d.consigne and "bottle of gin with a blank label" in d.consigne
+    assert "on the table: an orange." in d.consigne and "bottle of gin" in d.consigne and 'the single word "GIN"' in d.consigne
     d = demande("Margarita", ["4 cl de tequila", "2 cl de jus de citron vert"], verre="coupe", deco="verre givré au sel, rondelle de citron vert")
     assert "a salt rim and a lime wheel" in d.consigne and "lemon" not in d.consigne      # un citron vert n'est pas aussi un citron
     d = demande("Fraisier", ["4 fraises", "jus de citron", "basilic", "eau gazeuse"])
@@ -248,6 +249,33 @@ def test_base_d_une_version_precedente(tmp_path):
     b = Base(tmp_path)
     assert b.lire("SELECT illustration FROM recette") == [] and b.lire("SELECT * FROM illustration") == []
     b.fermer()
+
+
+# ---------------------------------------------------------------- étiquette (0.18.0)
+
+@pytest.mark.parametrize("ligne, mot", [
+    ("4 cl de rhum ambré", "RHUM"), ("4 cl de scotch", "WHISKY"), ("4 cl de Campari", "BITTER"), ("4 cl de kirsch", "KIRSCH"),
+    ("4 cl de prosecco", "PROSECCO"), ("4 cl de crème de cassis", "CASSIS"), ("4 cl de Cointreau", "TRIPLE SEC")])
+def test_etiquette_du_bon_alcool(ligne, mot):
+    c = demande("Essai", [ligne], verre="coupe").consigne
+    assert f'the single word "{mot}"' in c and "no letters" not in c and "blank label" not in c
+
+
+def test_etiquette_verre_haut_garde_la_formulation_sans_pied():
+    c = demande("Essai", ["4 cl de vodka", "10 cl de jus de tomate"], verre="highball").consigne
+    assert 'label that reads "VODKA"' in c and "standing in front" not in c
+
+
+def test_etiquette_courte_en_majuscules_sans_accent_ni_marque():
+    marques = {"CAMPARI", "APEROL", "SUZE", "CHARTREUSE", "BENEDICTINE", "GALLIANO", "DRAMBUIE", "STREGA", "PIMMS", "LILLET", "COINTREAU"}
+    for id_, r in illustration.regles()["ingredients"].items():
+        if r.get("bouteille") or "etiquette" in r:
+            assert re.fullmatch(r"[A-Z ]{3,10}", r["etiquette"]) and r["etiquette"] not in marques, id_
+
+
+def test_sans_alcool_ni_bouteille_ni_lettres():
+    c = demande("Essai", ["10 cl de jus d'orange"]).consigne
+    assert "No bottle anywhere" in c and "no letters" in c
 
 
 # ---------------------------------------------------------------- suivi (0.16.0)

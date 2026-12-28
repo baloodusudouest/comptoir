@@ -1622,7 +1622,7 @@ TEXTES_SOURCES = {
                 "ecrit": "Rien : sa proposition attend que tu la valides ou la corriges.",
                 "reglage": "COMPTOIR_MISTRAL_CLE"},
     "images": {"role": "Fabrique l'image d'un cocktail sur ton clic, avec la carte graphique du PC. PC éteint : les images cochées en nombre attendent son retour.",
-               "lit": "Une phrase en anglais : le verre, la couleur, les fruits et l'alcool du cocktail. Ni le livre, ni sa photo.",
+               "lit": "Une phrase en anglais : le verre, la couleur, les fruits et l'alcool du cocktail (écrit sur l'étiquette). Ni le livre, ni sa photo.",
                "ecrit": "Rien sur le PC. L'image rendue est gardée dans le dossier de données de Comptoir.",
                "reglage": "COMPTOIR_IMAGES_URL"},
     "livres": {"lit": "Les livres de cocktails que tu déposes en EPUB : le texte de chaque recette, ses pages du livre papier, "

@@ -20,7 +20,7 @@ import yaml
 from .ingredients import Arbre, normaliser
 
 FICHIER = Path(__file__).parent / "donnees" / "illustration.yaml"
-VERSION_REGLES = 1
+VERSION_REGLES = 2              # 2 : le nom de l'alcool sur l'étiquette (0.18.0)
 ELEMENTS_MAX = 4
 # Ordre de ce qu'on pose sur la table : ce qui fait reconnaître le cocktail d'abord
 ORDRE = {"jus": 0, "epices": 1, "garnitures": 2, "laitiers": 3, "sodas": 4, "liqueurs": 5, "sirops": 6}
@@ -119,6 +119,24 @@ def _couleur(utiles: list[tuple[dict, dict]], inconnus: bool) -> str | None:
     return dite
 
 
+STYLE = "Dark warm brown background, visible brush strokes, rich colours, simple shapes, vintage cocktail book illustration."
+
+
+def _phrases(verre_id: str, verre: str, scene: str, bouteille: str | None, etiquette: str | None) -> list[str]:
+    """Phrases telles qu'essayées sur le PC : ne pas les retoucher sans un nouvel essai.
+    Avec une étiquette, plus de « no text, no letters » : cela contredirait le mot demandé (essai du 28/12/2026)."""
+    debut = f"Gouache painted illustration of one cocktail in {verre}"
+    if bouteille and etiquette and verre_id != "haut":      # formulation B : 10 étiquettes entières sur 10
+        return [f"{debut} standing in front of one glass bottle of {bouteille}. The bottle faces the viewer and its wide cream paper label "
+                f'is fully visible beside the glass, with the single word "{etiquette}" hand-painted in large bold black capital letters.',
+                scene, "Exactly one cocktail glass, square composition. No people, no hands.", STYLE]
+    if bouteille and etiquette:                             # verre haut : la B lui dessine un pied (2 sur 2), la A non
+        return [f"{debut}.", scene, f'Behind the glass, one plain glass bottle of {bouteille} with a cream paper label that reads "{etiquette}" in capital letters.',
+                "Exactly one cocktail glass, centred, square composition. No people, no hands.", STYLE]
+    return [f"{debut}.", scene, f"Behind the glass, one plain glass bottle of {bouteille} with a blank label." if bouteille else "No bottle anywhere in the picture.",
+            "Exactly one cocktail glass, centred, square composition. No people, no hands, no text, no letters, no logo.", STYLE]
+
+
 def preparer(titre: str, lignes: list[dict], infos: dict, arbre: Arbre) -> Demande | None:
     """La demande pour une recette ; None si aucun ingrédient n'est connu (il n'y aurait rien à montrer).
     `lignes` : {ingredient, nom, quantite, facultatif}."""
@@ -143,23 +161,22 @@ def preparer(titre: str, lignes: list[dict], infos: dict, arbre: Arbre) -> Deman
     elements = list(dict.fromkeys(v for _, _, v in sorted(visibles)))[:ELEMENTS_MAX]
     decore = deco(infos.get("Déco", "")) or deco(", ".join(l["nom"] or "" for l in lignes if l["ingredient"] in ("zeste", "rondelle", "cerise", "olive")))
     # Une seule bouteille : le spiritueux, sinon le vin, sinon la liqueur
-    bouteille = None
+    bouteille = etiquette = None
     for categorie in ("spiritueux", "vins", "liqueurs"):
-        bouteille = bouteille or next((r["bouteille"] for l, r in utiles if noeud(l).categorie == categorie and r.get("bouteille")), None)
+        trouvee = next((r for l, r in utiles if noeud(l).categorie == categorie and r.get("bouteille")), None)
+        if trouvee:
+            bouteille, etiquette = trouvee["bouteille"], trouvee.get("etiquette")
+            break
 
-    p = [f"Gouache painted illustration of one cocktail in {verre}."]
+    scene = []
     if couleur:
-        p.append(f"The drink inside the glass is {couleur}.")
+        scene.append(f"The drink inside the glass is {couleur}.")
     if decore:
-        p.append(f"Garnished with {' and '.join(decore)}.")
+        scene.append(f"Garnished with {' and '.join(decore)}.")
     if elements:
-        p.append(f"Around the glass on the table: {', '.join(elements)}.")
-    p.append(f"Behind the glass, one plain glass bottle of {bouteille} with a blank label." if bouteille
-             else "No bottle anywhere in the picture.")
-    # Phrase de fin telle qu'essayée le 27/12/2026 (formulation A) : ne pas la retoucher sans un nouvel essai
-    p.append("Exactly one cocktail glass, centred, square composition. No people, no hands, no text, no letters, no logo. "
-             "Dark warm brown background, visible brush strokes, rich colours, simple shapes, vintage cocktail book illustration.")
+        scene.append(f"Around the glass on the table: {', '.join(elements)}.")
+    p = _phrases(verre_id, verre, " ".join(scene), bouteille, etiquette)
     identite = {"nom": normaliser(titre), "ingredients": sorted({l["ingredient"] for l, _ in connues if not noeud(l).toujours_la}),
                 "verre": verre_id, "deco": decore}
     empreinte = hashlib.sha256(json.dumps(identite, sort_keys=True).encode()).hexdigest()[:20]
-    return Demande(" ".join(p), empreinte, couleur, verre_id, du_livre)
+    return Demande(" ".join(x for x in p if x), empreinte, couleur, verre_id, du_livre)

@@ -1,5 +1,17 @@
 # Journal des versions
 
+## 0.18.0 — 28 décembre 2026 (le nom de l'alcool sur l'étiquette)
+### Demande du propriétaire
+- Marquer l'alcool sur l'étiquette de la bouteille dans les images générées.
+### Images
+- L'alcool principal est peint sur l'étiquette : GIN, RHUM, VODKA, CASSIS… Un mot court, en majuscules sans accent, jamais une marque (Campari : BITTER). Un alcool sans mot prévu garde une étiquette vierge.
+- Essai sur le PC : 20 mots bien orthographiés sur 20, dont un en partie caché par le verre. La formulation qui montre l'étiquette entière est employée partout, sauf pour les verres hauts : elle leur dessinait un pied.
+- Les images déjà faites ne changent pas toutes seules : Connexion › Images du PC › « Refaire toutes les images ».
+- De fausses petites lignes illisibles peuvent apparaître sous le mot, comme sur une vraie étiquette.
+### Serveur
+- `etiquette` dans `donnees/illustration.yaml` ; règles en version 2. Rien d'autre ne change.
+- Jamais essayé sur la vraie installation : l'étiquette demandée depuis Comptoir (l'essai du PC employait les mêmes phrases).
+
 ## 0.17.0 — 28 décembre 2026 (des images par lots, et tout refaire)
 ### Demandes du propriétaire
 - Refaire les images déjà générées depuis Connexion.

@@ -1,5 +1,15 @@
 # Journal des versions
 
+## 0.22.0 — 28 décembre 2026 (on paie en gages, et ça se voit)
+### Demandes du propriétaire
+- Carte des invités : dire clairement que le prix est un gage, avec une caisse enregistreuse.
+- Une aubergine pour « Me taper les hôtes », et cette envie ne doit jamais être proposée sur les autres écrans.
+### Invités
+- Accueil : « Ici, zéro euro : on paie en gages », avec deux exemples. Sous chaque cocktail, une caisse et « Prix à payer ». Ticket : total 0,00 €, puis le gage dû à la place.
+- « Me taper les hôtes » et ses prix olé olé n'apparaissent que si on touche cette envie. Un cocktail au nom coquin peut encore sortir ailleurs pour une autre raison (favori, dessert…), avec un prix ordinaire.
+- Deux prix livrés réécrits : chanson avec ta pire voix, déboutonner un bouton. Si la 0.20.0 ou la 0.21.0 a déjà démarré : Réglages › « Remettre les prix livrés ».
+- Jamais essayé sur la vraie installation : la carte avec de vrais livres, un téléphone, la tablette.
+
 ## 0.21.0 — 28 décembre 2026 (le fruit sur les liqueurs, et le bon rhum)
 ### Demandes du propriétaire
 - Faire la différence entre rhum blanc et rhum brun.

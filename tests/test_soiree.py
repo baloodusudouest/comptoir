@@ -119,6 +119,15 @@ def test_six_et_deux(bar):
     assert [k["id"] for k in carte(c, jeton, "hotes", 2)["cocktails"] if not k["ailleurs"]] == [k["id"] for k in memes]
 
 
+def test_les_hotes_jamais_proposes_ailleurs(bar):
+    """Demande du propriétaire : « Me taper les hôtes » (et ses gages) ne vient qu'à qui l'a touchée."""
+    c, jeton = invite(), bar.soiree["jeton"]
+    for envie in ENVIES:
+        for t in range(12):
+            for k in carte(c, jeton, envie, t)["cocktails"]:
+                assert not k["ailleurs"] or k["envie"] not in ("hotes", "hasard")
+
+
 def test_seulement_ce_que_le_bar_peut_faire(bar):
     """Critère 1 : retirer une bouteille fait disparaître ses cocktails tout de suite, de la carte et des commandes."""
     c, jeton, ids = invite(), bar.soiree["jeton"], bar.ids

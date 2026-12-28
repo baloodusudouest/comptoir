@@ -6,7 +6,7 @@ envies:                      # dans l'ordre de l'écran ; « autres: false » : 
   - {id: doux, nom: Démarrer en douceur, reponse: "On trempe d'abord un orteil."}
   - {id: fort, nom: Me bourrer la gueule, reponse: "Noté. Le bar connaît la route, toi tu ne la prends plus ce soir."}
   - {id: sobre, nom: Rester sobre et magnifique, reponse: "Tu seras le seul à te souvenir de tout. Profites-en."}
-  - {id: hotes, nom: Me taper les hôtes, reponse: "Les hôtes sont flattés. Ils proposent de commencer par un verre."}
+  - {id: hotes, nom: Me taper les hôtes, reponse: "Les hôtes sont flattés. Ils proposent de commencer par un verre.", autres: false}
   - {id: loin, nom: Voyager sans bouger, reponse: "Embarquement immédiat, porte canapé."}
   - {id: dessert, nom: Un dessert qui se boit, reponse: "La cuillère est en option."}
   - {id: hasard, nom: Surprends-moi, reponse: "Le bar a choisi. Pas d'échange, pas de regret.", autres: false}
@@ -118,7 +118,7 @@ prix:
     - 1 toast à la gloire du canapé
   gage:
     - 30 secondes de salsa
-    - 1 chanson, refrain compris
+    - 1 chanson entière, avec ta pire voix
     - Imiter un animal, on devine
     - Parler avec un accent 5 minutes
     - Vouvoyer tout le monde
@@ -162,7 +162,7 @@ prix:
     - 20 secondes de déhanché, sans musique
     - Manger une cerise en soutenant le regard d'un hôte
     - Mimer ta position préférée avec 2 verres vides
-    - Ouvrir 1 bouton, le tien
+    - Déboutonner 1 bouton, le tien
     - 1 petite annonce coquine sur toi, lue à voix haute
     - 1 effeuillage complet, de la veste seulement
     - 1 coup de torchon sur les fesses, donné ou reçu

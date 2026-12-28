@@ -2,6 +2,8 @@
 
 À lire en premier ; mis à jour dans le même commit que le code.
 
+> **0.22.0 (28/12/2026)** : carte des invités, prix montré comme un paiement (`CAISSE` dans `src/invites/envies.js`), aubergine, `autres: false` sur l'envie `hotes` (jamais en carte d'ailleurs, `test_les_hotes_jamais_proposes_ailleurs`). Les prix livrés n'entrent en base qu'au premier démarrage. Jamais essayé sur la vraie installation.
+>
 > **0.21.0 (28/12/2026)** : fruit peint sur l'étiquette des liqueurs (`dessin`, sinon `voir` pour la catégorie liqueurs ; `illustration._dessin`) et rhums nommés. Formulation A de `sonde-comptoir-images-6.ps1` ; la B (dessin qui remplit l'étiquette) fait des fautes d'orthographe, ne pas la reprendre. Jamais essayé depuis Comptoir sur la vraie installation.
 >
 > **0.20.0 (28/12/2026)** : carte des invités (amis seulement ; pas de version clients, décision du propriétaire). Logique et base dans `app/soiree.py` (`envies_de`, `choisir`, `Soirees`), règles dans `donnees/soiree.yaml`, routes `/invites/<jeton>…` **sans session** et `/api/soiree`, `/api/prix` dans `main.py`. Toute route ajoutée sous `/invites/` doit appeler `_invite()` et entrer dans la liste de `test_les_seules_routes_sans_session_des_invites`. Jetons : `soiree.jeton` (amis, meurt à la fermeture), `soiree_info.tablette`. Prix gardés dans `prix_soiree` (rang 0 affiché, 1 après « Changer de prix »). Écran invité : page à part `frontend/invites.html` + `src/invites/` (rien de l'appli dedans). Bar : `lib/soiree.svelte.js` (relu toutes les 4 s, son), `Soiree.svelte`, `PrixInvites.svelte`. Essais : `tests/test_soiree.py`, `tests/test_ecran_invites.py` (serveur `python -m tools.demo --invites`). Jamais essayé sur la vraie installation.

@@ -3,7 +3,7 @@
   // Adresse : /invites/<jeton> puis #fort (les cocktails d'une envie) et #fort/12 (le ticket) : le bouton retour du téléphone marche.
   // Tablette du bar : revient à l'accueil toute seule. Téléphone : suit sa commande.
   import { onMount, tick } from 'svelte'
-  import { ALLURE } from './envies.js'
+  import { ALLURE, CAISSE } from './envies.js'
 
   const jeton = location.pathname.split('/')[2] || ''
   const VERS_ACCUEIL_MS = 90000, APRES_COMMANDE_MS = 9000
@@ -118,6 +118,10 @@
   <svg width={taille} height={taille} viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width={trait} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={ALLURE[id].d}></path></svg>
 {/snippet}
 
+{#snippet caisse(taille, trait = 4)}
+  <svg class="caisse-dessin" width={taille} height={taille} viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width={trait} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={CAISSE}></path></svg>
+{/snippet}
+
 {#snippet tableau(c)}
   {#if c.image}
     <img src={`/invites/${encodeURIComponent(jeton)}/image/${c.image}`} alt="" loading="lazy" />
@@ -138,7 +142,7 @@
     <h1>{SUITE[commande.etat][0]}</h1>
     <p class="gros">{commande.titre}</p>
     <p>{SUITE[commande.etat][1]}</p>
-    {#if commande.etat !== 'annulee'}<p class="du">À payer : <strong>{commande.prix}</strong></p>{/if}
+    {#if commande.etat !== 'annulee'}<p class="du">{@render caisse(44)}À payer : <strong>{commande.prix}</strong></p>{/if}
     {#if tablette || !['attente', 'preparation'].includes(commande.etat)}
       <button class="plein" onclick={terminer}>{tablette ? 'Au suivant' : 'Revoir la carte'}</button>
     {/if}
@@ -149,6 +153,7 @@
       <h1 tabindex="-1" bind:this={titre}>Ce soir, j'ai envie de…</h1>
       <p>Touche une envie, le bar propose ce qu'il sait faire ce soir.</p>
     </header>
+    <p class="monnaie">{@render caisse(40)}<span><strong>Ici, zéro euro : on paie en gages.</strong> Chanter une chanson avec ta pire voix, déboutonner un bouton… Le prix est sous chaque cocktail.</span></p>
     {#if etat.envies.length}
       <div class="envies" class:peu={etat.envies.length < 7}>
         {#each etat.envies as e (e.id)}
@@ -186,7 +191,7 @@
               <span class="image">{@render tableau(c)}</span>
               <span class="legende">
                 <span class="nom">{c.nom}</span>
-                <span class="prix">{c.prix[rang[c.id] ?? 0] ?? c.prix[0]}</span>
+                <span class="prix">{@render caisse(26, 5)}<span><span class="mot">Prix à payer</span>{c.prix[rang[c.id] ?? 0] ?? c.prix[0]}</span></span>
                 {#if c.alcool != null}<span class="note">Environ {c.alcool} % d'alcool, avant la glace</span>{/if}
                 {#if c.avec_alcool}<span class="note">Attention, avec alcool</span>{/if}
               </span>
@@ -212,7 +217,8 @@
         <p>{k.supplement}</p>
         <p class="deux"><span>TVA, Taxe Vaisselle Ajoutée</span><span>1 merci</span></p>
         <hr />
-        <p>Total à payer</p>
+        <p class="deux"><span class="avec-caisse">{@render caisse(28)}Total à payer</span><span>0,00 €</span></p>
+        <p>À la place des euros, tu dois&nbsp;:</p>
         <p class="total" aria-live="polite">{prix}</p>
         <hr />
         <p class="centre">Allergie ou doute :<br />demande avant de goûter.</p>
@@ -237,6 +243,7 @@
   .seul p { max-width: 34ch; }
   .gros { font-family: var(--affiche); font-size: clamp(2rem, 7vw, 3.25rem); line-height: 1; }
   .du { font-size: 1.35rem; }
+  .du :global(svg) { margin: 0 auto 0.25rem; }
   .vide { padding: 3rem 1.5rem; font-size: 1.25rem; }
 
   .plein, .bord { min-height: 3.25rem; padding: 0.5rem 1.25rem; font-weight: 700; font-size: 1.0625rem; border-radius: 0; }
@@ -249,6 +256,9 @@
   .accueil header { padding: calc(1.25rem + env(safe-area-inset-top)) 1.25rem 1.125rem; }
   .accueil h1 { font-size: clamp(3.25rem, 15vw, 5.25rem); }
   .accueil header p { margin-top: 0.5rem; }
+  .monnaie { display: flex; align-items: center; gap: 0.875rem; padding: 0.75rem 1.25rem; background: var(--creme); color: var(--encre); line-height: 1.3; margin-bottom: 6px; }
+  .monnaie strong { display: block; }
+  .caisse-dessin { flex: none; }
   .envies { flex: 1; display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: minmax(10.5rem, 1fr); gap: 6px; }
   .envies a { display: flex; flex-direction: column; justify-content: space-between; gap: 0.75rem; padding: 1.125rem 1rem 1rem; text-decoration: none; font-family: var(--affiche); font-size: clamp(1.75rem, 8vw, 2.75rem); line-height: 0.98; }
   .envies a :global(svg) { width: clamp(4.25rem, 20vw, 8.5rem); height: auto; }
@@ -268,7 +278,9 @@
   .sans-image { display: grid; place-items: center; width: 100%; height: 100%; }
   .legende { display: grid; gap: 0.25rem; padding: 0.625rem 0.75rem 0.875rem; }
   .nom { font-family: var(--affiche); font-size: 1.75rem; line-height: 1; overflow-wrap: anywhere; }
-  .prix { font-weight: 700; font-size: 0.9375rem; line-height: 1.25; color: var(--rouge); }
+  .prix { display: flex; align-items: flex-start; gap: 0.5rem; margin-top: 0.125rem; font-weight: 700; font-size: 0.9375rem; line-height: 1.25; color: var(--rouge); }
+  .mot { display: block; font-size: 0.8125rem; color: #2b1712; }
+  .avec-caisse { display: flex; align-items: center; gap: 0.5rem; }
   .note { font-size: 0.8125rem; line-height: 1.25; font-weight: 600; }
   .ailleurs { position: absolute; left: 0; top: 0; max-width: 100%; display: flex; align-items: center; gap: 0.5rem; padding: 0.375rem 0.625rem 0.375rem 0.5rem; font-size: 0.8125rem; font-weight: 700; line-height: 1.1; }
   .ailleurs :global(svg) { flex: none; }
@@ -292,6 +304,8 @@
   @media (min-width: 700px) {
     .accueil header { display: flex; align-items: flex-end; justify-content: space-between; gap: 2rem; padding-inline: 2rem; }
     .accueil header p { max-width: 22rem; text-align: right; font-size: 1.0625rem; }
+    .monnaie { padding-inline: 2rem; }
+    .monnaie strong { display: inline; }
     .envies { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     .envies.peu { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .envies a { padding: 1.5rem; }

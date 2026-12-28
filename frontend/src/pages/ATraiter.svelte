@@ -9,16 +9,19 @@
   import AllerALaTuile from '$lib/services/AllerALaTuile.svelte'
   import Attente from '$lib/components/Attente.svelte'
   import Vide from '$lib/components/Vide.svelte'
+  import AnecdoteInvite from '$lib/components/AnecdoteInvite.svelte'
   import CommandeInvite from '$lib/components/CommandeInvite.svelte'
 
   let { sous = '' } = $props()
   let donnees = $state(null)
   let ingredients = $state([])
+  let gens = $state([])
   let erreur = $state('')
   let choix = $state({})       // id de la question → valeur saisie
 
   const explications = {
     commande: 'Ouvre le cocktail, prépare-le, puis appuie sur Prêt. Ton ami le voit sur son téléphone ; s\'il a commandé sur la tablette du bar, appelle-le.',
+    anecdote: 'Écrites par tes invités à la place d\'un gage. Relis, corrige, puis range : elle devient une pépite de sa fiche dans carnet, où La Récidive pioche.',
     recette: 'Le découpage de ces recettes est incertain : compare avec le livre, puis valide ou corrige.',
     ingredient: 'Noms d\'ingrédients que Comptoir ne reconnaît pas. Une réponse vaut pour toutes les recettes qui les emploient.',
     origine: 'Wikidata propose plusieurs origines, ou une origine que Comptoir ne situe pas encore : choisis un « nouveau lieu » pour l\'ajouter.',
@@ -33,6 +36,7 @@
   async function charger() {
     try {
       donnees = await api.get('/api/a-traiter')
+      if (sous === 'anecdote' && !gens.length) { const r = await api.get('/api/personnes'); gens = r.personnes; if (r.panne) erreur = r.panne }
       if (sous === 'ingredient' && !ingredients.length) ingredients = await api.get('/api/ingredients')
     } catch (e) { erreur = e.message }
   }
@@ -110,6 +114,8 @@
       <li class="rounded-2xl border bg-card p-5" data-bloc>
         {#if q.type === 'commande'}
           <CommandeInvite commande={q} />
+        {:else if q.type === 'anecdote'}
+          <AnecdoteInvite anecdote={q} {gens} onfini={charger} />
         {:else if q.type === 'recette'}
           <p class="carte-nom-petit">{q.recette_titre}</p>
           <p class="mt-1 text-secondaire text-muted-foreground">{q.livre} : {q.donnees.raisons?.join(', ')}</p>

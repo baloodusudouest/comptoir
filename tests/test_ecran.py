@@ -867,3 +867,40 @@ def test_choisir_des_cocktails_pour_les_images(navigateur, adresse, taille):
     page.get_by_text("Aucune image en cours.").wait_for(timeout=30000)
     assert erreurs == []
     page.close()
+
+
+@pytest.mark.parametrize("taille", TAILLES)
+def test_pages_de_soixante(navigateur, adresse, taille):
+    """0.27.1 : 130 cocktails, 60 à la fois ; filtre, retour d'une fiche et choix de page."""
+    recettes = [{"id": 1000 + n, "titre": f"Verre {n:03d}", "livre": "Grand livre", "livre_id": 1 + n % 2, "pages": f"p. {200 - n}", "photo": False,
+                 "illustration": None, "favori": False, "note": 0, "etat": "valide", "sans_alcool": False, "base": None, "evoque": [], "cree_a": []}
+                for n in range(130)]
+    corps = {"recettes": recettes, "faisables": [r["id"] for r in recettes[:70]], "presque": [], "debloque": [], "bases": []}
+    page, erreurs = ouvrir(navigateur, adresse, taille, "cocktails", routes={r"/api/recettes$": (200, corps)})
+    liste = page.locator("ul[aria-label='Recettes'] > li")
+    noms = page.locator("ul[aria-label='Recettes'] .carte-nom-petit")
+    page.get_by_text("130 recettes").wait_for()
+    assert liste.count() == 60 and noms.first.inner_text().lower() == "verre 000"
+    assert page.get_by_role("button", name="Page précédente").first.is_disabled()
+    page.get_by_role("button", name="Page suivante").last.click()
+    assert noms.first.inner_text().lower() == "verre 060"
+    assert page.locator("ul[aria-label='Recettes']").bounding_box()["y"] < 400                  # remonté en haut de la liste
+    sans_debordement(page)
+    if os.environ.get("COMPTOIR_CAPTURES"):
+        page.screenshot(path=f"{os.environ['COMPTOIR_CAPTURES']}/pages-{taille}.png")
+    page.evaluate("location.hash = '#/cocktail/1'")
+    page.get_by_text("Retour").wait_for()
+    page.go_back()
+    page.get_by_text("130 recettes").wait_for()
+    assert noms.first.inner_text().lower() == "verre 060"                                        # la page est gardée
+    page.get_by_label("Aller à la page").first.select_option("3")
+    assert liste.count() == 10
+    page.get_by_placeholder("Chercher un cocktail").fill("verre 0")
+    page.get_by_text("100 recettes").wait_for()
+    assert noms.first.inner_text().lower() == "verre 000"                                        # un filtre : page 1
+    page.get_by_placeholder("Chercher un cocktail").fill("verre 01")
+    page.get_by_text("10 recettes").wait_for()
+    assert page.get_by_role("button", name="Page suivante").count() == 0
+    page.goto(adresse + "/#/au-bar")
+    assert page.locator("ul[aria-label='Faisables maintenant'] > li").count() == 60
+    assert erreurs == []

@@ -7,12 +7,13 @@
   import MapPin from '@lucide/svelte/icons/map-pin'
   import Check from '@lucide/svelte/icons/check'
   import { api } from '$lib/api.js'
-  import { etat, recharger, nomsLieux, nomContient } from '$lib/donnees.svelte.js'
+  import { etat, recharger, nomsLieux, nomContient, vues } from '$lib/donnees.svelte.js'
   import { Button } from '$lib/components/ui/button/index.js'
   import Repliable from '$lib/components/Repliable.svelte'
   import Attente from '$lib/components/Attente.svelte'
   import Zeste from '$lib/components/Zeste.svelte'
   import Soiree from '$lib/components/Soiree.svelte'
+  import ListePages from '$lib/components/ListePages.svelte'
   import CarteCocktail from '$lib/components/CarteCocktail.svelte'
 
   let recherche = $state('')
@@ -28,6 +29,7 @@
     if (!nomContient(r, recherche)) return false
     return true
   }
+  const filtres = $derived([recherche, favoris, sansAlcool, base].join('|'))
   let faisables = $derived(etat.recettes.filter((r) => etat.faisables.has(r.id) && garde(r)))
   let presque = $derived(etat.recettes.filter((r) => etat.presque.has(r.id) && garde(r))
     .sort((a, b) => etat.presque.get(a.id).length - etat.presque.get(b.id).length))
@@ -109,11 +111,9 @@
 <section aria-labelledby="titre-faisables" class="mb-12">
   <h2 id="titre-faisables" class="mb-4 text-intertitre font-medium">Faisables maintenant <span class="font-normal text-muted-foreground">{faisables.length}</span></h2>
   {#if faisables.length}
-    <ul aria-label="Faisables maintenant" class="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-      {#each faisables as r (r.id)}
-        <li><CarteCocktail recette={r} lieux={nomsLieux(r.evoque)} /></li>
-      {/each}
-    </ul>
+    <ListePages liste={faisables} bind:page={vues.bar.page} {filtres} nom="Faisables maintenant" classe="lg:grid-cols-4 xl:grid-cols-5">
+      {#snippet carte(r)}<CarteCocktail recette={r} lieux={nomsLieux(r.evoque)} />{/snippet}
+    </ListePages>
   {:else if !etat.charge}
     <Attente forme="liste" nombre={3} libelle="Lecture du bar…" />
   {:else if etat.recettes.length}
@@ -126,11 +126,9 @@
 {#if presque.length}
   <section aria-label="Il te manque 1 ou 2 ingrédients">
     <Repliable titre="Il te manque 1 ou 2 ingrédients" nombre={presque.length}>
-    <ul aria-label="Il manque 1 ou 2 ingrédients" class="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-      {#each presque as r (r.id)}
-        <li><CarteCocktail recette={r} manque={etat.presque.get(r.id)} /></li>
-      {/each}
-    </ul>
+    <ListePages liste={presque} bind:page={vues.bar.presque} {filtres} nom="Il manque 1 ou 2 ingrédients" classe="lg:grid-cols-4 xl:grid-cols-5">
+      {#snippet carte(r)}<CarteCocktail recette={r} manque={etat.presque.get(r.id)} />{/snippet}
+    </ListePages>
     </Repliable>
   </section>
 {/if}

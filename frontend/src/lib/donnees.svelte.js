@@ -1,22 +1,26 @@
 // Données partagées entre les écrans : la liste des recettes et le calcul du bar, relus après chaque changement.
 import { api } from './api.js'
 
-export const etat = $state({
-  recettes: [],
-  faisables: new Set(),
-  presque: new Map(), // id → manquants
-  debloque: [],
-  bases: [],
-  maj: 0, // monte après chaque relecture : l'écran qui montre l'À traiter ou le bar se relit
-  lieux: new Map(), // id → lieu (nom, chemin, type, iso, lat, lon, cree_a, evoque)
-  charge: false,
-})
+// `$state.raw` : ces listes sont remplacées en entier, jamais retouchées sur place. Suivre chaque champ de 3000 recettes
+// ralentissait chaque filtre (0.27.1).
+class Etat {
+  recettes = $state.raw([])
+  faisables = $state.raw(new Set())
+  presque = $state.raw(new Map()) // id → manquants
+  debloque = $state.raw([])
+  bases = $state.raw([])
+  maj = $state(0) // monte après chaque relecture : l'écran qui montre l'À traiter ou le bar se relit
+  lieux = $state.raw(new Map()) // id → lieu (nom, chemin, type, iso, lat, lon, cree_a, evoque)
+  charge = $state(false)
+}
+export const etat = new Etat()
 
 // Ce que l'on regardait dans Cocktails (filtres, lieu choisi, carte ou liste, zoom de la carte) : gardé quand on ouvre
 // un cocktail puis qu'on revient (« Retour »), et jusqu'au rechargement de la page.
 export const vues = $state({
-  liste: { recherche: '', livre: '', base: '', quoi: 'tout', favoris: false },
+  liste: { recherche: '', livre: '', base: '', quoi: 'tout', favoris: false, page: 1 },
   lieux: { sorte: 'les-deux', carte: false, choisi: null, zoom: null },
+  bar: { page: 1, presque: 1 },
 })
 
 export async function recharger() {
@@ -33,15 +37,20 @@ export async function recharger() {
 
 // Recherche par nom (Au bar, Cocktails) : sans tenir compte des accents ni des majuscules
 const sansAccent = (s) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().trim()
+const nus = new WeakMap() // le nom sans accents, calculé une fois par recette
+function nomNu(r) {
+  if (!nus.has(r)) nus.set(r, sansAccent(r.titre))
+  return nus.get(r)
+}
 export function nomContient(r, recherche) {
-  return sansAccent(r.titre).includes(sansAccent(recherche))
+  return !recherche || nomNu(r).includes(sansAccent(recherche))
 }
 
 // Le cœur d'une vignette (0.13.0) : l'écran change tout de suite ; si le serveur refuse, l'ancien état revient.
 export async function basculerFavori(id) {
   const trouver = () => etat.recettes.find((x) => x.id === id)
   const avant = !!trouver()?.favori
-  const poser = (v) => { const r = trouver(); if (r) r.favori = v }
+  const poser = (v) => { etat.recettes = etat.recettes.map((r) => (r.id === id ? { ...r, favori: v } : r)) }
   poser(!avant)
   try {
     poser((await api.post(`/api/recettes/${id}/favori`, { favori: !avant })).favori)

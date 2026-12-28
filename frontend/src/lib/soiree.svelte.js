@@ -2,7 +2,7 @@
 // 60 s sinon ; une commande qui arrive fait un petit bruit de verre, quel que soit l'écran affiché.
 import { api } from './api.js'
 
-export const soiree = $state({ lue: false, ouverte: false, attente: 0, commandes: [], jeton: '', tablette: '', adresse: '', ferme_le: 0 })
+export const soiree = $state({ lue: false, ouverte: false, attente: 0, commandes: [], jeton: '', tablette: '', adresse: '', ferme_le: 0, presents: [], presents_lus: true, pannes: [] })
 let derniere = null // numéro de la dernière commande connue ; null : pas encore lu (rien ne sonne au premier affichage)
 let audio = null
 

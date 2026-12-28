@@ -61,7 +61,7 @@ def test_les_seules_routes_sans_session_des_invites():
     """Une route ajoutée sous /invites/ doit être voulue : cette liste se change à la main."""
     assert {(m, r.path) for r in main.app.routes if getattr(r, "path", "").startswith("/invites") for m in r.methods} == {
         ("GET", "/invites/{jeton}"), ("GET", "/invites/{jeton}/etat"), ("GET", "/invites/{jeton}/cocktails"),
-        ("GET", "/invites/{jeton}/image/{nom}"), ("GET", "/invites/{jeton}/logo"), ("POST", "/invites/{jeton}/prix"), ("POST", "/invites/{jeton}/commandes"), ("GET", "/invites/{jeton}/commandes/{id_}")}
+        ("GET", "/invites/{jeton}/image/{nom}"), ("GET", "/invites/{jeton}/logo"), ("POST", "/invites/{jeton}/prix"), ("GET", "/invites/{jeton}/present/{code}"), ("POST", "/invites/{jeton}/commandes"), ("GET", "/invites/{jeton}/commandes/{id_}")}
 
 
 def test_mauvais_lien_et_bar_ferme(bar):
@@ -288,7 +288,7 @@ def test_la_carte_ne_dit_pas_le_prix_et_la_caisse_le_garde(bar):
             bar.delete(f"/api/prix/{x['id']}")
     assert tirer(c, jeton, k) == prix
     bar.post("/api/prix/remettre")
-    n = commander(c, jeton, k, rang=1).json()["id"]
+    n = commander(c, jeton, k, rang=1, anecdote="J'ai versé le café dans la salière.").json()["id"]
     assert bar.get("/api/soiree").json()["commandes"][0]["prix"] == prix[1]
     bar.post(f"/api/soiree/commandes/{n}", json={"etat": "servie"})
     assert tirer(c, jeton, k) != prix                                                     # verre suivant, prix suivant
@@ -309,7 +309,7 @@ def test_un_prix_ne_se_repete_pas_avant_que_la_liste_soit_finie(bar):
     t, jeton = invite(), bar.soiree["tablette"]
     k = carte(t, jeton, "moment")["cocktails"][0]
     vus = [p for n in range(15) for p in tirer(t, jeton, k, f"ami{n:06d}")[:2]]
-    assert len(set(vus)) == 30
+    assert len(set(vus)) == 30 and set(vus[1::2]) <= set(soiree.regles()["anecdotes"])
 
 
 def test_la_caisse_a_une_fin(bar, monkeypatch):
@@ -327,7 +327,8 @@ def test_oles_oles_reserves_aux_hotes(bar):
     for envie in ENVIES:
         for k in carte(c, jeton, envie)["cocktails"]:
             r = c.post(f"/invites/{jeton}/prix", json={"recette": k["id"], "envie": k["envie"], "tirage": TIRAGE}).json()
-            for textes in (r["prix"][:2], r["leurres"]):                                  # ni le prix, ni ce qui défile
+            assert r["ecrire"] is (k["envie"] != "hotes")                                  # aux hôtes : que des actes
+            for textes in (r["prix"][:2], *r["leurres"]):                                 # ni le prix, ni ce qui défile
                 assert (set(textes) <= oles) is (k["envie"] == "hotes"), k
                 assert k["envie"] == "hotes" or not set(textes) & oles
             if k["envie"] == "hotes":
@@ -363,7 +364,7 @@ def test_commande_du_telephone_au_bar(bar):
     c.get(f"/invites/{jeton}/etat")
     k = carte(c, jeton, "moment")["cocktails"][0]
     prix = tirer(c, jeton, k)
-    numero = commander(c, jeton, k, rang=1, prenom="  <b>Zoé</b> " + "x" * 50).json()["id"]
+    numero = commander(c, jeton, k, rang=1, anecdote="Une belle gaffe.", prenom="  <b>Zoé</b> " + "x" * 50).json()["id"]
     s = bar.get("/api/soiree").json()
     assert s["attente"] == 1
     recue = s["commandes"][0]

@@ -19,6 +19,7 @@ Connexion, la recherche d'origine en réglage de la fiche Wikidata. Anciennes ro
 from __future__ import annotations
 
 import asyncio
+import gzip
 import hashlib
 import io
 import json
@@ -27,6 +28,7 @@ import re
 import secrets
 import sqlite3
 import threading
+import time
 import urllib.error
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
@@ -34,10 +36,10 @@ from pathlib import Path
 
 import httpx
 from fastapi import Body, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from PIL import Image
 
-from . import __version__, annonces, epub, illustration, journal as historique, maison, mistral, soiree
+from . import __version__, annonces, epub, illustration, journal as historique, maison, mistral, presents, soiree
 from .auth import COMMUN, DUREE, Sessions, en_https
 from .base import Base, instant_precis, maintenant
 from .calcul import Bar, calculer, manquants
@@ -153,6 +155,8 @@ async def cycle(app: FastAPI):
                                   _noter, maintenant, _demande_illustration)
     ETAT["images"].reprendre()                # 0.17.0 : la file laissée par l'arrêt précédent
     ETAT["annonces"] = annonces.Annonces(cfg.ha_url, cfg.ha_cle, ETAT.get("client_ha"))
+    ETAT["maison"] = presents.Maison(cfg, maison.jeton_a_envoyer(), ETAT.get("client_maison"))
+    ETAT["presents_lus"] = {"le": 0.0, "pannes": []}
     ETAT["soirees"] = soiree.Soirees(base, au_reglement=_commandes_reglees)
     ETAT["soirees"].amorcer()
     ETAT["soirees"].purger()
@@ -353,7 +357,7 @@ def _calcul() -> dict:
 
 
 def _compte_a_traiter() -> int:
-    return len(_commandes_a_traiter()) + (0 if ETAT.get("donnees_ecriture", True) else 1) + B().un("""SELECT COUNT(*) n FROM a_traiter t LEFT JOIN recette r ON r.id = t.recette_id LEFT JOIN livre l ON l.id = r.livre_id
+    return len(_commandes_a_traiter()) + B().un("SELECT COUNT(*) n FROM anecdote")["n"] + (0 if ETAT.get("donnees_ecriture", True) else 1) + B().un("""SELECT COUNT(*) n FROM a_traiter t LEFT JOIN recette r ON r.id = t.recette_id LEFT JOIN livre l ON l.id = r.livre_id
                       WHERE t.resolu_le IS NULL AND (t.recette_id IS NULL OR (l.supprime_le IS NULL AND r.etat != 'ignore'))""")["n"]
 
 
@@ -994,8 +998,16 @@ def _resume(r: dict, lignes: list[dict], lieux_r: list[dict], favoris: set[int])
             "cree_a": [x["lieu"] for x in lieux_r if x["sorte"] == "cree_a"]}
 
 
+def _comprime(request: Request, donnees: dict) -> Response:
+    """0.27.1 : la grosse liste part comprimée (dix fois plus petite) : hors de la maison, c'est elle qu'on attend."""
+    corps = json.dumps(donnees, ensure_ascii=False, separators=(",", ":")).encode()
+    if "gzip" not in request.headers.get("accept-encoding", ""):
+        return Response(corps, media_type="application/json")
+    return Response(gzip.compress(corps, 5), media_type="application/json", headers={"Content-Encoding": "gzip", "Vary": "Accept-Encoding"})
+
+
 @app.get("/api/recettes")
-def recettes():
+def recettes(request: Request):
     lignes = _lignes_par_recette()
     favoris = {f["recette_id"] for f in B().lire("SELECT recette_id FROM favori")}
     lieux_par: dict[int, list[dict]] = {}
@@ -1005,9 +1017,9 @@ def recettes():
     calc = calculer(_bar(), lignes)
     arbre = ETAT["arbre"]
     bases = sorted({b for b in (_base_alcool(lignes.get(r["id"], [])) for r in liste) if b}, key=lambda b: arbre.noeuds[b].nom)
-    return {"recettes": [_resume(r, lignes.get(r["id"], []), lieux_par.get(r["id"], []), favoris) for r in liste],
+    return _comprime(request, {"recettes": [_resume(r, lignes.get(r["id"], []), lieux_par.get(r["id"], []), favoris) for r in liste],
             "faisables": calc["faisables"], "presque": calc["presque"], "debloque": calc["debloque"],
-            "bases": [{"id": b, "nom": arbre.noeuds[b].nom} for b in bases]}
+            "bases": [{"id": b, "nom": arbre.noeuds[b].nom} for b in bases]})
 
 
 def _recette(recette_id: int) -> dict:
@@ -1370,7 +1382,7 @@ def retirer_equivalence(a: str, b: str):
 
 # ================================================================ À traiter
 
-TYPES = {"commande": "Commandes des invités", "recette": "Recettes à vérifier", "ingredient": "Nouveaux ingrédients", "origine": "Origines à vérifier", "evoque": "Lieux évoqués ambigus"}
+TYPES = {"commande": "Commandes des invités", "anecdote": "Anecdotes des invités", "recette": "Recettes à vérifier", "ingredient": "Nouveaux ingrédients", "origine": "Origines à vérifier", "evoque": "Lieux évoqués ambigus"}
 
 
 def _commandes_a_traiter() -> list[dict]:
@@ -1381,7 +1393,7 @@ def _commandes_a_traiter() -> list[dict]:
 
 def _elements_a_traiter() -> list[dict]:
     """Les commandes des invités, puis les questions en attente (une ligne chacune), pour l'écran ET pour l'Anneau (contrat 4)."""
-    return _commandes_a_traiter() + B().lire("""SELECT t.*, r.titre recette_titre, r.texte_original, l.titre livre FROM a_traiter t
+    return _commandes_a_traiter() + [{**a, "type": "anecdote"} for a in S().anecdotes()] + B().lire("""SELECT t.*, r.titre recette_titre, r.texte_original, l.titre livre FROM a_traiter t
                        LEFT JOIN recette r ON r.id = t.recette_id LEFT JOIN livre l ON l.id = r.livre_id
                        WHERE t.resolu_le IS NULL AND (t.recette_id IS NULL OR (l.supprime_le IS NULL AND r.etat != 'ignore'))
                        ORDER BY t.id""")
@@ -1398,7 +1410,7 @@ def _tuiles_de(elements: list[dict]) -> list[dict]:
 
 def _tuiles_a_traiter() -> list[dict]:
     """Contrat 4 : les mêmes tuiles que l'écran, sous la forme lue par l'Anneau. L'id est celui de l'élément du DOM
-    (`id="commande"`, `id="recette"`, `id="ingredient"`, `id="origine"`, `id="evoque"`, et `id="donnees"` si le dossier de données refuse l'écriture) ;
+    (`id="commande"`, `id="anecdote"`, `id="recette"`, `id="ingredient"`, `id="origine"`, `id="evoque"`, et `id="donnees"` si le dossier de données refuse l'écriture) ;
     les libellés sont génériques."""
     return [{"id": t["type"], "nom": t["nom"], "nombre": t["nombre"]} for t in _tuiles_de(_elements_a_traiter())]
 
@@ -1412,7 +1424,7 @@ def a_traiter():
     for l in B().lire("SELECT recette_id, nom FROM ligne WHERE ingredient IS NULL"):
         inconnus.setdefault(normaliser(l["nom"]), set()).add(l["recette_id"])
     for e in elements:
-        if e["type"] == "commande":
+        if e["type"] in ("commande", "anecdote"):
             continue
         e["donnees"] = json.loads(e["donnees"] or "{}")
         if e["type"] == "ingredient":
@@ -1650,6 +1662,15 @@ TEXTES_SOURCES = {
            "lit": "Rien. C'est Home Assistant qui appelle Comptoir pour ouvrir la soirée, avec une clé qui n'ouvre rien d'autre.",
            "ecrit": "Une notification par commande : le prénom, le cocktail et le prix. Elle est retirée quand le verre est prêt.",
            "reglage": "COMPTOIR_HA_CLE"},
+    "carnet": {"role": "Montre à tes invités leur prénom et leur portrait à l'ouverture du lien, et range leurs anecdotes dans les pépites de leur fiche.",
+               "lit": "Le prénom, le nom et la personne d'Immich de chaque fiche. Un invité ne voit que les prénoms de ceux que tu dis présents.",
+               "ecrit": "Une pépite par anecdote que tu valides dans À traiter. Rien ne part tout seul.", "reglage": "MAISON_JETON"},
+    "registre": {"role": "Propose les personnes en séjour quand une soirée s'ouvre.",
+                 "lit": "Le nom des personnes à la maison aujourd'hui.", "ecrit": "Rien.", "reglage": "MAISON_JETON"},
+    "douze-points": {"role": "Propose les invités de la soirée Douze points du jour.",
+                     "lit": "La date des soirées et le prénom des invités.", "ecrit": "Rien.", "reglage": "MAISON_JETON"},
+    "immich": {"role": "Donne le portrait des présents. Sans lui, une initiale.",
+               "lit": "La vignette du visage des personnes présentes.", "ecrit": "Rien.", "reglage": "COMPTOIR_IMMICH_CLE"},
     "livres": {"lit": "Les livres de cocktails que tu déposes en EPUB : le texte de chaque recette, ses pages du livre papier, "
                       "sa photo. Un livre protégé par DRM ne se lit pas.",
                "ecrit": "Rien chez un autre service. Les livres restent dans le dossier de données de Comptoir ; en supprimer un "
@@ -1734,6 +1755,12 @@ SERVICES.ajouter(
     regle=lambda: "annonces" in ETAT and ETAT["annonces"].relie, reglage=TEXTES_SOURCES["ha"]["reglage"],
     essai=lambda: ETAT["annonces"].essai(), guide={"note": TEXTES_SOURCES["ha"]["role"]},
     reglages_lien=[("ouverture_auto", "Laisser Home Assistant ouvrir la soirée")])
+for _id, _nom, _genre, _cible in (("carnet", "carnet", "maison", "carnet"), ("registre", "Registre", "maison", "registre"),
+                                  ("douze-points", "Douze points", "maison", "douze-points"), ("immich", "Immich", "exterieur", None)):
+    SERVICES.ajouter(
+        _id, _nom, genre=_genre, cible=_cible, lit=TEXTES_SOURCES[_id]["lit"], ecrit=TEXTES_SOURCES[_id]["ecrit"],
+        regle=lambda q=_id: "maison" in ETAT and ETAT["maison"].relie(q.replace("-", "_")), reglage=TEXTES_SOURCES[_id]["reglage"],
+        essai=lambda q=_id: ETAT["maison"].essai(q.replace("-", "_")), guide={"note": TEXTES_SOURCES[_id]["role"]})
 SERVICES.ajouter(
     "livres", "Livres de cocktails", genre="source",
     lit=TEXTES_SOURCES["livres"]["lit"], ecrit=TEXTES_SOURCES["livres"]["ecrit"],
@@ -2013,7 +2040,10 @@ def _commande_vue(c: dict | None) -> dict | None:
 def invites_etat(jeton: str, request: Request):
     s, tablette, numero = _invite(jeton, request)
     presentes = {e for c in _cartes_invites().values() for e in c["envies"]}
-    r = JSONResponse({"nom_bar": R().get("nom_bar"), "tablette": tablette, "apercu": not s["id"], "logo": _logo_version(),
+    la = _soiree_des_presents(s)
+    r = JSONResponse({"presents": [{"code": p["code"], "prenom": p["prenom"], "photo": bool(p["immich_id"]) and ETAT["maison"].relie("immich")}
+                                   for p in (S().presents(la) if la else [])],
+                      "nom_bar": R().get("nom_bar"), "tablette": tablette, "apercu": not s["id"], "logo": _logo_version(),
                       "envies": [{k: e[k] for k in ("id", "nom", "reponse")} for e in soiree.regles()["envies"] if e["id"] in presentes],
                       "commande": _commande_vue(S().en_cours(s, numero))})
     if s["id"] and not tablette and not numero:
@@ -2055,6 +2085,26 @@ def invites_image(jeton: str, nom: str, request: Request):
     return fichier_illustration(nom)
 
 
+def _soiree_des_presents(s: dict) -> dict | None:
+    """L'aperçu montre les présents de la soirée ouverte, s'il y en a une."""
+    return s if s["id"] else S().ouverte()
+
+
+def _image_portrait(p: dict | None) -> Response:
+    image = ETAT["maison"].portrait(p["immich_id"]) if p else None
+    if not image:
+        raise HTTPException(404, "Pas de portrait.")
+    return Response(image, media_type="image/webp", headers={"Cache-Control": "private, max-age=3600"})
+
+
+@app.get("/invites/{jeton}/present/{code}")
+def invites_portrait(jeton: str, code: str, request: Request):
+    """Le portrait d'un présent de la soirée, et de personne d'autre."""
+    s, _, _ = _invite(jeton, request)
+    la = _soiree_des_presents(s)
+    return _image_portrait(S().present(la, code) if la else None)
+
+
 @app.get("/invites/{jeton}/logo")
 def invites_logo(jeton: str, request: Request):
     _invite(jeton, request)
@@ -2080,10 +2130,9 @@ def invites_prix(jeton: str, request: Request, corps: dict = Body(...)):
     """0.27.0 : la caisse tire le prix quand le cocktail est choisi. `prix` : premier tirage, second, coupon."""
     s, tablette, numero, c, envie = _demande(jeton, request, corps)
     try:
-        prix, leurres = S().prix_de(s, S().cle(s, tablette, numero, corps.get("tirage")), c["id"], envie)
+        return S().prix_de(s, S().cle(s, tablette, numero, corps.get("tirage")), c["id"], envie)
     except soiree.Refus as exc:
         raise HTTPException(409, str(exc)) from exc
-    return {"prix": prix, "leurres": leurres}
 
 
 @app.post("/invites/{jeton}/commandes", status_code=201)
@@ -2095,7 +2144,8 @@ def invites_commander(jeton: str, request: Request, corps: dict = Body(...)):
     if not s["id"]:
         return {"id": 0}                                     # aperçu : le bar ne reçoit rien
     try:
-        id_ = S().commander(s, tablette, numero, c, envie, rang, corps.get("prenom"), corps.get("tirage"))
+        id_ = S().commander(s, tablette, numero, c, envie, rang, corps.get("prenom"), corps.get("tirage"),
+                            S().present(s, corps.get("present")), corps.get("anecdote"))
     except soiree.Refus as exc:
         raise HTTPException(409, str(exc)) from exc
     A_TRAITER.oublier()
@@ -2125,12 +2175,117 @@ def invites_page(jeton: str):
 def _soiree_vue() -> dict:
     s = S().ouverte()
     if not s:
-        return {"ouverte": False, "commandes": [], "attente": 0}
+        return {"ouverte": False, "commandes": [], "attente": 0, "presents": [], "presents_lus": True, "pannes": []}
     commandes = S().commandes(s)
     adresse = R().get("adresse_invites")                     # revérifiée : une restauration peut remettre une vieille valeur
     return {"ouverte": True, "jeton": s["jeton"], "tablette": S().tablette(), "ouverte_le": s["ouverte_le"],
             "ferme_le": s["ferme_a"], "attente": sum(c["etat"] == "attente" for c in commandes),
+            "presents": [{"id": p["id"], "prenom": p["prenom"], "source": p["source"], "fiche": bool(p["personne_id"]),
+                          "photo": bool(p["immich_id"]) and ETAT["maison"].relie("immich")} for p in S().presents(s)],
+            "presents_lus": bool(ETAT["presents_lus"]["le"]), "pannes": ETAT["presents_lus"]["pannes"],
             "commandes": commandes, "adresse": adresse if ADRESSE_INVITES.match(adresse) else ""}
+
+
+# ---------------------------------------------------------------- qui est là (0.28.0, voir presents.py)
+
+def _lire_presents(id_soiree: int) -> None:
+    trouves, pannes = ETAT["maison"].du_jour()
+    s = S().ouverte()
+    if s and s["id"] == id_soiree:                            # fermée pendant la lecture : rien à écrire
+        try:
+            S().ajouter_presents(s, trouves)
+        except soiree.Refus as exc:
+            pannes.append(str(exc))
+        ETAT["presents_lus"] = {"le": time.time(), "pannes": pannes}
+
+
+def _chercher_presents(attendre_s: float = 0) -> None:
+    """Registre et Douze points sont lus à part : l'ouverture n'attend pas. `attendre_s` : pas de relecture avant ce délai."""
+    s = S().ouverte()
+    if not s or time.time() - ETAT["presents_lus"]["le"] < attendre_s:
+        return
+    if ETAT["cfg"].travail_auto:
+        threading.Thread(target=_lire_presents, args=(s["id"],), daemon=True, name="presents").start()
+    else:
+        _lire_presents(s["id"])                               # essais : tout de suite
+
+
+def _la_soiree() -> dict:
+    s = S().ouverte()
+    if not s:
+        raise HTTPException(409, "La soirée est fermée.")
+    return s
+
+
+@app.get("/api/personnes")
+def lire_personnes():
+    """Les fiches de carnet, pour ajouter un présent ou dire de qui vient une anecdote."""
+    if not ETAT["maison"].relie("carnet"):
+        return {"personnes": [], "panne": "carnet n'est pas relié."}
+    try:
+        gens = ETAT["maison"].personnes().values()
+    except presents.Panne as exc:
+        return {"personnes": [], "panne": str(exc)}
+    return {"personnes": sorted(({"personne_id": p["personne_id"], "nom": p["nom"], "prenom": p["prenom"]} for p in gens), key=lambda p: cle_alpha(p["nom"])), "panne": ""}
+
+
+@app.post("/api/soiree/presents")
+def ajouter_present(corps: dict = Body(...)):
+    s = _la_soiree()
+    pid = str(corps.get("personne_id") or "")
+    p = {"personne_id": "", "prenom": str(corps.get("prenom") or ""), "immich_id": "", "source": "main"}
+    try:
+        if pid:
+            fiche = ETAT["maison"].personnes().get(pid)
+            if not fiche:
+                raise HTTPException(404, "Cette personne n'est plus dans carnet.")
+            p = {**p, "personne_id": pid, "prenom": fiche["prenom"], "immich_id": fiche["immich_id"]}
+        if not p["prenom"].strip():
+            raise HTTPException(400, "Écris un prénom.")
+        S().ajouter_presents(s, [p], a_la_main=True)
+    except (presents.Panne, soiree.Refus) as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return _soiree_vue()
+
+
+@app.post("/api/soiree/presents/relire")
+def relire_presents():
+    s = _la_soiree()
+    _lire_presents(s["id"])
+    return _soiree_vue()
+
+
+@app.delete("/api/soiree/presents/{id_}")
+def retirer_present(id_: int):
+    S().retirer_present(_la_soiree(), id_)
+    return _soiree_vue()
+
+
+@app.get("/api/soiree/presents/{id_}/portrait")
+def portrait_present(id_: int):
+    return _image_portrait(next((p for p in S().presents(_la_soiree()) if p["id"] == id_), None))
+
+
+@app.post("/api/anecdotes/{id_}")
+def envoyer_anecdote(id_: int, corps: dict = Body(...)):
+    """Relue au bar : elle devient une pépite de la fiche de carnet, puis quitte Comptoir. carnet en panne : elle reste."""
+    texte = " ".join(str(corps.get("texte") or "").split())
+    if not texte or len(texte) > soiree.PEPITE_MAX:
+        raise HTTPException(400, f"Entre 1 et {soiree.PEPITE_MAX} signes.")
+    try:
+        a = S().anecdote(id_)
+        ETAT["maison"].ajouter_pepite(str(corps.get("personne_id") or ""), texte, a["rubrique"])
+    except (presents.Panne, soiree.Refus) as exc:
+        raise HTTPException(409, str(exc)) from exc
+    S().effacer_anecdote(id_)
+    _noter("soiree", f"Anecdote de {a['prenom'] or 'un invité'} rangée dans les pépites de carnet.")
+    return {"ok": True}
+
+
+@app.delete("/api/anecdotes/{id_}")
+def jeter_anecdote(id_: int):
+    S().effacer_anecdote(id_)
+    return {"ok": True}
 
 
 MOTIFS_OUVERTURE = {"sejour": "des invités sont à la maison", "douze_points": "une soirée Douze points commence"}
@@ -2150,6 +2305,9 @@ def ha_ouvrir_soiree(request: Request, corps: dict = Body(...)):
         raise HTTPException(400, "Motif inconnu.")
     if R().get("ouverture_auto") and S().ouvrir_seule(motif):
         _noter("soiree", f"Soirée ouverte par Home Assistant : {MOTIFS_OUVERTURE[motif]}.")
+        _chercher_presents()
+    else:
+        _chercher_presents(3600)                              # un séjour dure : les arrivées du jour s'ajoutent toutes les heures
     return {"ouverte": bool(S().ouverte())}
 
 
@@ -2164,6 +2322,8 @@ def changer_soiree(corps: dict = Body(...)):
     if corps.get("ouverte") is True:
         S().ouvrir()
         if not avant:
+            ETAT["presents_lus"] = {"le": 0.0, "pannes": []}
+            _chercher_presents()
             _noter("soiree", "Soirée ouverte : la carte des invités est accessible.")
     elif corps.get("ouverte") is False:
         S().fermer()

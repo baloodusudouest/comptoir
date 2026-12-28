@@ -11,6 +11,7 @@
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw'
   import { soiree, ouvrirSoiree, nouvelleTablette, suivreSoiree } from '$lib/soiree.svelte.js'
   import { Button } from '$lib/components/ui/button/index.js'
+  import Presents from '$lib/components/Presents.svelte'
   import BoutonMaintenu from '$lib/components/BoutonMaintenu.svelte'
 
   let erreur = $state('')
@@ -97,6 +98,7 @@
       {/if}
     </div>
     {#if soiree.ouverte}
+      <Presents />
       {#if privee}
         <p class="rounded-lg bg-relancer/15 px-3 py-2 text-secondaire text-relancer" role="status">Tes amis ne pourront sans doute pas ouvrir cette adresse. Écris celle du NAS sur le Wi-Fi dans <a class="underline underline-offset-4" href="#/reglages">Réglages</a>, « Carte des invités ».</p>
       {/if}

@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import sys
 import tempfile
 import time
+from datetime import datetime, timedelta
 from io import BytesIO
 from pathlib import Path
 
@@ -82,14 +84,41 @@ def faux_anneau(adresse: str, jeton: str) -> dict:
     return {"dates": list(sauvees)}
 
 
+def fausse_maison(requete: httpx.Request) -> httpx.Response:
+    """carnet, Registre, Douze points et Immich, avec des personnes inventées."""
+    if requete.url.path == "/douze-points/personnes":
+        return httpx.Response(200, json={"personnes": [
+            {"personne_id": f"p-{n.lower().replace(chr(233), chr(101))}", "prenom": n, "nom": f"{n} Martin", "immich_id": f"{i:08d}-0000-0000-0000-000000000000" if n != "Zoé" else ""}
+            for i, n in enumerate(("Nino", "Lola", "Hugo", "Zoé", "Karim"))]})
+    if requete.url.path == "/externe/presents":
+        return httpx.Response(200, json={"jour": "x", "presents": [{"personne_id": "p-nino", "nom": "Nino Martin"}, {"personne_id": "p-zoe", "nom": "Zoé Martin"}]})
+    if requete.url.path == "/externe/calendrier":
+        jour = (datetime.now() - timedelta(hours=6)).date().isoformat()
+        return httpx.Response(200, json={"soirees": [{"id": 1, "date": jour, "invites": [{"prenom": "Nino", "personne_id": "p-nino"}, {"prenom": "Lola", "personne_id": "p-lola"}]}]})
+    if requete.url.path.endswith("/thumbnail"):
+        from PIL import Image, ImageDraw
+        n = int(requete.url.path.split("/")[3][:8])
+        im = Image.new("RGB", (250, 250), [(70, 110, 130), (150, 90, 60), (80, 120, 80), (0, 0, 0), (110, 80, 130)][n])
+        d = ImageDraw.Draw(im)
+        d.ellipse((75, 45, 175, 155), fill=(236, 200, 170))
+        d.ellipse((35, 165, 215, 340), fill=(230, 230, 225))
+        tampon = BytesIO()
+        im.save(tampon, "JPEG")
+        return httpx.Response(200, content=tampon.getvalue())
+    return httpx.Response(200, json={"id": "pp-1"})
+
+
 def configurer(data: Path) -> None:
     main.ETAT.clear()
     main.ETAT["cfg"] = Config(password=MDP, data=data, static=RACINE / "app" / "static", attente_connexion=False,
-                              travail_auto=False, mistral_cle="demo", images_url="http://pc.demo:8368", ha_url="http://ha.demo:8123", ha_cle="demo", wikidata_url="https://wikidata.demo/w/api.php")
+                              travail_auto=False, mistral_cle="demo", images_url="http://pc.demo:8368", ha_url="http://ha.demo:8123", ha_cle="demo", carnet_url="http://carnet.demo", registre_url="http://registre.demo",
+                              douze_points_url="http://douze.demo", immich_url="http://immich.demo", immich_cle="demo", wikidata_url="https://wikidata.demo/w/api.php")
     main.ETAT["client_wikidata"] = httpx.Client(transport=httpx.MockTransport(faux_wikidata))
     main.ETAT["client_mistral"] = httpx.Client(transport=httpx.MockTransport(faux_mistral))
     main.ETAT["client_images"] = httpx.Client(transport=httpx.MockTransport(faux_pc))
     main.ETAT["client_ha"] = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, json={})))
+    os.environ.setdefault("MAISON_JETON", "jeton-commun-de-demo")
+    main.ETAT["client_maison"] = httpx.Client(transport=httpx.MockTransport(fausse_maison))
     main.ETAT["lire_anneau"] = faux_anneau
 
 

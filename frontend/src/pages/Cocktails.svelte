@@ -11,6 +11,7 @@
   import { etat, nomsLieux, nomContient, vues } from '$lib/donnees.svelte.js'
   import { api } from '$lib/api.js'
   import { bilanLot, dureeLot } from '$lib/images.js'
+  import ListePages from '$lib/components/ListePages.svelte'
   import CarteCocktail from '$lib/components/CarteCocktail.svelte'
   import { Button } from '$lib/components/ui/button/index.js'
   import Vide from '$lib/components/Vide.svelte'
@@ -26,13 +27,15 @@
   let base = $state(vues.liste.base)
   let quoi = $state(vues.liste.quoi)        // tout, faisables, presque
   let favoris = $state(vues.liste.favoris)
-  $effect(() => { Object.assign(vues.liste, { recherche, livre, base, quoi, favoris }) })
+  let page = $state(vues.liste.page)
+  $effect(() => { Object.assign(vues.liste, { recherche, livre, base, quoi, favoris, page }) })
   let livres = $derived([...new Map(etat.recettes.map((r) => [r.livre_id, r.livre])).entries()].sort((a, b) => a[1].localeCompare(b[1], 'fr', { sensitivity: 'base' })))
   const numero = (p) => parseInt((p || '').replace(/^p\. /, ''), 10) || 0
-  let liste = $derived(etat.recettes.filter((r) =>
+  let filtrees = $derived(etat.recettes.filter((r) =>
       (!livre || String(r.livre_id) === livre) && (!base || r.base === base) && (!favoris || r.favori) && nomContient(r, recherche) &&
-      (quoi === 'tout' || (quoi === 'faisables' ? etat.faisables.has(r.id) : etat.presque.has(r.id))))
-    .sort((a, b) => (livre ? numero(a.pages) - numero(b.pages) : 0) || etat.recettes.indexOf(a) - etat.recettes.indexOf(b)))   // ordre alphabétique donné par le serveur
+      (quoi === 'tout' || (quoi === 'faisables' ? etat.faisables.has(r.id) : etat.presque.has(r.id)))))
+  // Le serveur donne l'ordre alphabétique, le filtre et le tri le gardent : rien d'autre à comparer
+  let liste = $derived(livre ? filtrees.toSorted((a, b) => numero(a.pages) - numero(b.pages)) : filtrees)
 
   // ---------------------------------------------------------------- choisir des cocktails pour leur image (0.17.0)
   // Les coches restent quand on change de filtre : on peut réunir plusieurs recherches dans un même lot.
@@ -41,7 +44,11 @@
   let envoi = $state(false)
   let bilan = $state('')
   let erreurLot = $state('')
-  let ordonnees = $derived([...liste.filter((r) => coches.has(r.id)), ...etat.recettes.filter((r) => coches.has(r.id) && !liste.includes(r))])
+  let ordonnees = $derived.by(() => {
+    if (!coches.size) return []
+    const ici = new Set(liste)
+    return [...liste.filter((r) => coches.has(r.id)), ...etat.recettes.filter((r) => coches.has(r.id) && !ici.has(r))]
+  })
   let aRefaire = $derived(ordonnees.filter((r) => r.illustration).length)
   let libelleLot = $derived.by(() => {
     const n = ordonnees.length, neuves = n - aRefaire
@@ -74,7 +81,11 @@
     return avec.filter((l) => l.type === 'pays').sort(alpha)
       .map((p) => ({ ...p, sous: enfants(p.id).map((r) => ({ ...r, sous: enfants(r.id).map((v) => ({ ...v, sous: enfants(v.id) })) })) }))
   })
-  let recettesChoisies = $derived(choisi ? etat.recettes.filter((r) => ids(etat.lieux.get(choisi)).includes(r.id)) : [])
+  let recettesChoisies = $derived.by(() => {
+    if (!choisi) return []
+    const la = new Set(ids(etat.lieux.get(choisi)))
+    return etat.recettes.filter((r) => la.has(r.id))
+  })
   function choisir(id) {
     choisi = choisi === id ? null : id
   }
@@ -146,12 +157,12 @@
   {/if}
   {#if bilan}<p class="mb-4 text-secondaire" role="status">{bilan} <a class="underline underline-offset-4" href="#/cocktails/images">Voir la file</a></p>{/if}
   <p class="mb-4 text-secondaire text-muted-foreground" role="status">{liste.length} {liste.length > 1 ? 'recettes' : 'recette'}{livre ? ', dans l\'ordre des pages du livre' : ''}</p>
-  <ul aria-label="Recettes" class="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-    {#each liste as r (r.id)}
-      <li><CarteCocktail recette={r} manque={etat.presque.get(r.id)} lieux={nomsLieux([...r.cree_a, ...r.evoque])}
-                         choix={modeChoix ? { coche: coches.has(r.id), basculer: () => cocher(r.id) } : null} /></li>
-    {/each}
-  </ul>
+  <ListePages {liste} bind:page filtres={[recherche, livre, base, quoi, favoris].join('|')} nom="Recettes" classe="lg:grid-cols-4 xl:grid-cols-5">
+    {#snippet carte(r)}
+      <CarteCocktail recette={r} manque={etat.presque.get(r.id)} lieux={nomsLieux([...r.cree_a, ...r.evoque])}
+                     choix={modeChoix ? { coche: coches.has(r.id), basculer: () => cocher(r.id) } : null} />
+    {/snippet}
+  </ListePages>
   {#if etat.charge && etat.recettes.length && !liste.length}
     <p class="max-w-prose text-muted-foreground">Aucun cocktail avec cette recherche et ces filtres.</p>
   {/if}
@@ -207,11 +218,9 @@
         {#if choisi}
           {#key choisi}
           <Repliable titre={etat.lieux.get(choisi).chemin.join(' › ')} nombre={recettesChoisies.length}>
-            <ul aria-label="Recettes du lieu" class="grid grid-cols-2 gap-x-4 gap-y-6 p-2 sm:grid-cols-3">
-              {#each recettesChoisies as r (r.id)}
-                <li><CarteCocktail recette={r} manque={etat.presque.get(r.id)} /></li>
-              {/each}
-            </ul>
+            <ListePages liste={recettesChoisies} nom="Recettes du lieu" classe="p-2">
+              {#snippet carte(r)}<CarteCocktail recette={r} manque={etat.presque.get(r.id)} />{/snippet}
+            </ListePages>
           </Repliable>
           {/key}
         {:else}

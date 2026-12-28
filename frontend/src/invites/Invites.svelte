@@ -22,6 +22,23 @@
   let envoi = $state(false)
   let commande = $state(null)             // { id, titre, etat, prix }
   let titre = $state(null)
+  let moi = $state(null)                  // 0.28.0 : { code, prenom, photo } choisi parmi les présents ; false : pas dans la liste
+  let histoire = $state('')               // l'anecdote écrite à la place du gage
+  let sansPortrait = $state([])
+
+  // Le téléphone se souvient de qui il est, pour cette soirée ; la tablette redemande à chaque ami
+  const CLE_MOI = `moi-${jeton}`
+  function retrouver() {
+    if (moi || moi === false) { if (moi && !etat.presents.some((p) => p.code === moi.code)) moi = null; return }
+    if (tablette || etat.apercu) return
+    try { const c = sessionStorage.getItem(CLE_MOI) ?? localStorage.getItem(CLE_MOI); moi = c === '-' ? false : (etat.presents.find((p) => p.code === c) ?? null) } catch { /* navigation privée */ }
+  }
+  function etre(p) {
+    moi = p || false
+    if (!tablette && !etat.apercu) { try { localStorage.setItem(CLE_MOI, p ? p.code : '-') } catch { /* navigation privée */ } }
+    window.scrollTo(0, 0)
+  }
+  function oublierMoi() { moi = null; try { localStorage.removeItem(CLE_MOI) } catch { /* rien */ } }
 
   function numeroNeuf() { return Array.from(crypto.getRandomValues(new Uint8Array(10)), (o) => o.toString(16).padStart(2, '0')).join('') }
   function oublierLesPrix() { tires = {}; tirage = numeroNeuf() }
@@ -34,7 +51,7 @@
     ecran = 'La caisse réfléchit…'
     try {
       if (!tires[c.id]) tires[c.id] = { rang: 0, ...(await appel('prix', { recette: c.id, envie: c.envie, tirage })) }
-      const { leurres } = tires[c.id]
+      const leurres = tires[c.id].leurres[suivant] ?? []
       for (let n = 0; n < 17 && !calme.matches && leurres.length > 1; n++) {
         if (mien !== tour) return
         ecran = leurres[n % leurres.length]
@@ -68,6 +85,7 @@
   async function entrer() {
     try {
       etat = await appel('etat')
+      retrouver()
       ferme = false
       if (!commande && etat.commande) commande = etat.commande
     } catch { /* fermé ou coupé : l'écran le dit */ }
@@ -101,9 +119,10 @@
     envoi = true
     erreur = ''
     try {
-      const { id } = await appel('commandes', { recette: k.id, envie: k.envie, rang: tires[k.id].rang, tirage, prenom })
+      const { id } = await appel('commandes', { recette: k.id, envie: k.envie, rang: tires[k.id].rang, tirage, prenom, present: moi ? moi.code : null, anecdote: aEcrire ? histoire : null })
       if (!tablette && !etat.apercu) { try { localStorage.setItem('prenom', prenom) } catch { /* navigation privée */ } }
       commande = { id, titre: k.nom, prix, etat: 'attente' }
+      histoire = ''
       if (tablette) prenom = ''
       history.replaceState(null, '', '#')
       route = { envie: '', id: 0 }
@@ -112,13 +131,14 @@
     } catch (e) { erreur = e.message }
     envoi = false
   }
-  function terminer() { commande = null; liste = null; oublierLesPrix(); entrer() }
+  function terminer() { if (tablette) moi = null; commande = null; liste = null; oublierLesPrix(); entrer() }
 
   async function suivreCommande() {
     if (!commande?.id || tablette || !['attente', 'preparation'].includes(commande.etat) || document.visibilityState !== 'visible') return
     try { commande = await appel(`commandes/${commande.id}`) } catch { /* au prochain tour */ }
   }
 
+  const aEcrire = $derived(!!k && !!tires[k.id]?.ecrire && tires[k.id].rang === 1)
   const adresseLogo = $derived(`/invites/${encodeURIComponent(jeton)}/logo?v=${etat?.logo}`)
   const tablette = $derived(!!etat?.tablette)
   const envie = $derived(etat?.envies.find((e) => e.id === route.envie))
@@ -137,7 +157,7 @@
     const suivi = setInterval(suivreCommande, 4000)
     const reveil = setInterval(() => { if (ferme || coupe || !etat) entrer() }, 15000)
     let repos
-    const bouge = () => { clearTimeout(repos); repos = setTimeout(() => { if (tablette && !commande) { prenom = ''; accueil() } }, VERS_ACCUEIL_MS) }
+    const bouge = () => { clearTimeout(repos); repos = setTimeout(() => { if (tablette && !commande) { prenom = histoire = ''; moi = null; accueil() } }, VERS_ACCUEIL_MS) }
     for (const e of ['pointerdown', 'keydown', 'scroll']) window.addEventListener(e, bouge, { passive: true })
     bouge()
     return () => { clearInterval(suivi); clearInterval(reveil); clearTimeout(repos) }
@@ -166,6 +186,12 @@
   {/if}
 {/snippet}
 
+{#snippet visage(p)}
+  {#if p.photo && !sansPortrait.includes(p.code)}
+    <img src={`/invites/${encodeURIComponent(jeton)}/present/${p.code}`} alt="" onerror={() => (sansPortrait = [...sansPortrait, p.code])} />
+  {:else}<span class="initiale" aria-hidden="true">{p.prenom.charAt(0).toUpperCase()}</span>{/if}
+{/snippet}
+
 {#if ferme || (!etat && coupe)}
   <main class="seul">
     <h1>{ferme ? 'Le bar est fermé' : 'Le bar ne répond pas'}</h1>
@@ -184,12 +210,25 @@
       <button class="plein" onclick={terminer}>{tablette ? 'Au suivant' : 'Revoir la carte'}</button>
     {/if}
   </main>
+{:else if etat.presents.length && moi === null}
+  <main class="qui">
+    <h1>Qui es-tu ?</h1>
+    <p>Touche ta photo, le bar saura pour qui il prépare.</p>
+    <ul>
+      {#each etat.presents as p (p.code)}
+        <li><button type="button" onclick={() => etre(p)}>{@render visage(p)}<span>{p.prenom}</span></button></li>
+      {/each}
+    </ul>
+    <button class="bord" type="button" onclick={() => etre(null)}>Je ne suis pas là-dessus</button>
+  </main>
 {:else if !route.envie}
   <main class="accueil">
     <header>
       {#if etat.logo}<img class="enseigne" src={adresseLogo} alt={etat.nom_bar} />{/if}
       <h1 tabindex="-1" bind:this={titre}>Ce soir, j'ai envie de…</h1>
-      <p>Touche une envie, le bar propose ce qu'il sait faire ce soir.</p>
+      {#if moi}
+        <p class="salut">Salut {moi.prenom} ! <button type="button" onclick={oublierMoi}>Ce n'est pas moi</button></p>
+      {:else}<p>Touche une envie, le bar propose ce qu'il sait faire ce soir.</p>{/if}
     </header>
     <p class="monnaie">{@render caisse(40)}<span><strong>Ici, zéro euro : on paie en gages.</strong> Chanter une chanson avec ta pire voix, déboutonner un bouton… Choisis ton cocktail, la caisse tire ton prix.</span></p>
     {#if etat.envies.length}
@@ -265,7 +304,7 @@
       </div>
     {:else}
     <form onsubmit={(e) => { e.preventDefault(); accepter() }}>
-      <section class="ticket" class:avec-coupon={tires[k.id].rang === 1} aria-label="Ticket">
+      <section class="ticket" class:avec-coupon={tires[k.id].rang === 1} class:a-ecrire={aEcrire} aria-label="Ticket">
         {#if etat.logo}<img class="logo-ticket" src={adresseLogo} alt={etat.nom_bar} />{/if}
         <p class="centre">{#if !etat.logo}<strong>{etat.nom_bar}</strong><br />{/if}Envie du soir : {k.envie_nom}</p>
         <hr />
@@ -296,16 +335,19 @@
       </section>
       {#if tires[k.id].rang === 1}
         <section class="coupon" aria-label="Coupon à détacher">
-          <p><strong>Toujours pas ?</strong> Détache ce coupon : ton gage est annulé, tu envoies 1 carte postale au bar.</p>
+          <p><strong>Toujours pas ?</strong> Détache ce coupon : tu ne dois plus rien d'autre qu'1 carte postale au bar.</p>
         </section>
       {/if}
-      <label><span>Ton prénom (si tu l'assumes)</span><input bind:value={prenom} maxlength="30" autocomplete="off" /></label>
+      {#if aEcrire}
+        <label><span>Écris-la ici <small>(elle peut finir dans La Récidive, notre journal)</small></span><textarea bind:value={histoire} maxlength="160" rows="3" placeholder="Raconte, en 160 signes."></textarea></label>
+      {/if}
+      {#if !moi}<label><span>Ton prénom (si tu l'assumes)</span><input bind:value={prenom} maxlength="30" autocomplete="off" /></label>{/if}
       {#if erreur}<p class="erreur" role="alert">{erreur}</p>{/if}
-      <button class="plein" type="submit" disabled={envoi}>{envoi ? 'On prévient le bar…' : "J'accepte le prix"}</button>
+      <button class="plein" type="submit" disabled={envoi || (aEcrire && histoire.trim().length < 5)}>{envoi ? 'On prévient le bar…' : aEcrire ? 'Avouer et commander' : "J'accepte le prix"}</button>
       <div class="gestes">
-        {#if tires[k.id].rang === 0 && tires[k.id].prix[1] !== tires[k.id].prix[0]}<button class="bord" type="button" onclick={() => encaisser(k, 1)}>Rejouer (1 fois)</button>
-        {:else if tires[k.id].rang !== 2}<button class="bord" type="button" onclick={() => { tires[k.id].rang = 2; titre?.focus({ preventScroll: true }) }}>Détacher le coupon</button>{/if}
-        <button class="bord" type="button" onclick={() => (location.hash = route.envie)}>Voir un autre cocktail</button>
+        {#if tires[k.id].rang === 0 && tires[k.id].prix[1] !== tires[k.id].prix[0]}<button class="bord" type="button" onclick={() => encaisser(k, 1)}>{tires[k.id].ecrire ? 'Refuser, plutôt avouer' : 'Refuser, un autre gage'}</button>
+        {:else if tires[k.id].rang !== 2}<button class="bord" type="button" onclick={() => { tires[k.id].rang = 2; histoire = ''; titre?.focus({ preventScroll: true }) }}>Détacher le coupon</button>{/if}
+        <button class="bord" type="button" onclick={() => (location.hash = route.envie)}>Un autre cocktail</button>
       </div>
     </form>
     {/if}
@@ -397,6 +439,17 @@
   .deux span:last-child { flex: none; }
   .ticket .total { font-family: var(--affiche); font-size: 2.5rem; line-height: 1; text-wrap: balance; }
   label { display: grid; gap: 0.25rem; font-weight: 700; }
+  textarea { padding: 0.625rem 1rem; border: 0; border-radius: 0; background: #fff; color: #161616; font: inherit; font-weight: 400; font-size: 1.0625rem; line-height: 1.3; min-width: 0; resize: none; }
+  label small { font-weight: 400; font-size: 0.875rem; }
+
+  /* --- qui es-tu */
+  .qui { padding: calc(1.75rem + env(safe-area-inset-top)) 1.25rem calc(2rem + env(safe-area-inset-bottom)); display: grid; align-content: center; justify-items: center; gap: 1rem; text-align: center; background: #6b3f8f; color: #fff; }
+  .qui h1 { font-size: clamp(3.5rem, 15vw, 6rem); }
+  .qui ul { list-style: none; margin: 0.75rem 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 1.25rem; max-width: 62rem; }
+  .qui li button { display: grid; gap: 0.5rem; justify-items: center; width: 8.5rem; background: none; padding: 0.25rem; font-family: var(--affiche); font-size: 1.75rem; line-height: 1; overflow-wrap: anywhere; }
+  .qui li img, .initiale { display: grid; place-items: center; width: 7.5rem; height: 7.5rem; border-radius: 50%; object-fit: cover; border: 4px solid #fff; background: #f2b632; color: #23120c; font-size: 4rem; }
+  .salut button { background: none; padding: 0.5rem; text-decoration: underline; text-underline-offset: 4px; }
+
   input { min-height: 3.25rem; padding: 0 1rem; border: 0; border-radius: 0; background: #fff; color: #161616; font-size: 1.125rem; min-width: 0; }
   .erreur { background: #161616; color: #fff; padding: 0.75rem 1rem; font-weight: 700; }
 
@@ -430,6 +483,8 @@
     .ticket .total { font-size: 2.125rem; }
     .coupon { margin-top: -0.625rem; }
     .avec-coupon .logo-ticket { height: 4rem; }
+    .a-ecrire .logo-ticket { display: none; }            /* la place d'écrire */
+    textarea { height: 3.75rem; }
     .avec-coupon .tva, .avec-coupon .pourquoi, .avec-coupon .doit { display: none; }      /* le coupon prend leur place */
     .ticket.avec-coupon { padding-bottom: 0.75rem; }
     .logo-ticket { height: 5rem; }

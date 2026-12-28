@@ -9,7 +9,7 @@ from tests.conftest import MDP, fabriquer_client
 
 RACINE = Path(__file__).resolve().parent.parent
 CLE = "cle-anneau-de-test-1234567890"
-IDS = ["wikidata", "mistral", "images", "ha", "livres"]
+IDS = ["wikidata", "mistral", "images", "ha", "carnet", "registre", "douze-points", "immich", "livres"]
 
 
 def connecter(client):
@@ -96,7 +96,7 @@ def test_textes_des_fiches(client):
         t = main.TEXTES_SOURCES[s["id"]]
         assert s["lit"] == t["lit"] and s["ecrit"] == t["ecrit"]
         assert s["gestes"] == []
-        assert s["genre"] == ("source" if s["id"] == "livres" else "exterieur")
+        assert s["genre"] == ("source" if s["id"] == "livres" else "maison" if s["id"] in ("carnet", "registre", "douze-points") else "exterieur")
         if s["id"] != "livres":
             assert s["guide"]["note"] == t["role"]
 

@@ -1,5 +1,31 @@
 # Journal des versions
 
+## 0.28.0 — 28 décembre 2026 (qui est là, et les anecdotes)
+### Demande du propriétaire
+- Dire qui est présent à l'ouverture d'une soirée, d'après Registre et Douze points ; l'invité choisit sa photo en ouvrant le lien.
+- Sur le ticket : un gage, puis une anecdote, puis une carte postale si les deux sont refusés. L'anecdote s'écrit dans l'application et nourrit les pépites de carnet, donc La Récidive.
+### Les présents
+- À l'ouverture, Comptoir propose les personnes en séjour (Registre 0.16.0) et les invités de la soirée du jour (Douze points 1.57.0). On ajoute ou on retire à la main, d'après carnet. Une appli en panne n'empêche pas d'ouvrir.
+- L'invité touche sa photo (Immich) ou son initiale. Il ne voit que les prénoms des présents. Son téléphone s'en souvient ; la tablette redemande à chaque ami.
+### Les anecdotes
+- 24 sujets, chacun relié à une rubrique de carnet, à la place des anciennes confidences. Ils se modifient dans Réglages. 160 signes au plus, et le ticket prévient : « elle peut finir dans La Récidive, notre journal ».
+- Nouvelle tuile « Anecdotes des invités » dans À traiter : relire, corriger, ranger dans carnet ou jeter. Rien ne part tout seul.
+- « Me taper les hôtes » reste en actes : deux gages, puis la carte postale.
+### À régler
+- `COMPTOIR_IMMICH_CLE` dans la stack pour les portraits (clé de lecture commune). Les autres adresses ont un défaut.
+- Jamais essayé sur la vraie installation.
+
+## 0.27.1 — 28 décembre 2026 (des pages, et la vitesse)
+### Demande du propriétaire
+- L'application est lente : ne plus charger 3000 cocktails sur une seule page.
+### Écrans
+- Cocktails, Au bar et Par lieu montrent 60 cocktails par page. Le choix de page donne le premier nom de chacune, pour sauter à une lettre. La recherche et les filtres portent toujours sur toute la collection.
+- La page est gardée au retour d'une fiche ; un filtre ramène à la première.
+### Vitesse
+- Le tri de la liste relisait toute la liste à chaque comparaison. Essai à 3000 cocktails, processeur quatre fois ralenti : ouvrir Cocktails passe de 15 s à 0,5 s, effacer une recherche de 11 s à 0,2 s.
+- La liste des recettes part comprimée : 61 Ko au lieu de 766.
+- Jamais essayé sur la vraie installation.
+
 ## 0.27.0 — 28 décembre 2026 (la caisse tire le prix)
 ### Demande du propriétaire
 - Dire à l'invité pourquoi un cocktail est dans « Voyager sans bouger » et dans « Passer un bon moment ».

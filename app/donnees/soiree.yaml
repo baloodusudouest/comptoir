@@ -116,9 +116,38 @@ familles:                    # familles de prix, dans l'ordre de Réglages ; « 
   - {id: flatterie, nom: Flatterie}
   - {id: gage, nom: Petit gage}
   - {id: main, nom: Coup de main}
-  - {id: confidence, nom: Confidence}
   - {id: credit, nom: Crédit}
+  - {id: confidence, nom: Anecdote à écrire}
   - {id: oleole, nom: Olé olé, envies: [hotes]}
+
+# 0.28.0 : le deuxième tirage, quand le gage est refusé (sauf « Me taper les hôtes » : que des actes). L'invité l'écrit sur le ticket ;
+# relue au bar, elle devient une pépite de sa fiche dans carnet, où La Récidive pioche. « rubrique » : clé des pépites de carnet ;
+# « debut » : ce qui manque au texte pour se comprendre tout seul, une fois rangé.
+anecdotes:
+  - {texte: Ta pire gaffe de l'année, rubrique: gaffes}
+  - {texte: Ton pire souvenir de camping, rubrique: anecdotes, debut: "Pire souvenir de camping"}
+  - {texte: 1 anecdote de vacances ratées, rubrique: anecdotes, debut: Vacances ratées}
+  - {texte: "Ton surnom d'enfance, et pourquoi", rubrique: surnoms, debut: Surnom d'enfance}
+  - {texte: La phrase que tu répètes tout le temps, rubrique: phrases}
+  - {texte: Ton meilleur souvenir ici, rubrique: sejours, debut: Meilleur souvenir à la maison}
+  - {texte: Ton rêve le plus fou, rubrique: projets, debut: Rêve le plus fou}
+  - {texte: Ton talent parfaitement inutile, rubrique: talents, debut: Talent inutile}
+  - {texte: Ta manie que personne ne comprend, rubrique: manies}
+  - {texte: Ta peur la plus ridicule, rubrique: peurs}
+  - {texte: Ce qui t'agace le plus chez les autres, rubrique: agace}
+  - {texte: Ton défaut dont tu es presque fier, rubrique: defauts}
+  - {texte: "Ton pire look, avec l'année", rubrique: style, debut: Pire look}
+  - {texte: Ton rituel avant de dormir, rubrique: sommeil, debut: Avant de dormir}
+  - {texte: Ta dernière bêtise avec un téléphone, rubrique: techno, debut: Bêtise avec un téléphone}
+  - {texte: Ta chanson honteuse, rubrique: musique, debut: Chanson honteuse}
+  - {texte: Ta première idole, rubrique: musique, debut: Première idole}
+  - {texte: Ta série inavouable, rubrique: ecrans, debut: Série inavouable}
+  - {texte: Le plat que tu ne mangeras jamais, rubrique: plats-detestes}
+  - {texte: Ce que tu collectionnes en secret, rubrique: loisirs, debut: Collectionne en secret}
+  - {texte: Ta pire triche dans un jeu, rubrique: jeux, debut: Pire triche}
+  - {texte: Tes pires vacances en voiture, rubrique: voiture, debut: Pires vacances en voiture}
+  - {texte: "Si tu étais un plat, et pourquoi", rubrique: si-c-etait, debut: Si c'était un plat}
+  - {texte: Le personnage à qui tu ressembles, rubrique: ressemble}
 
 # 0.27.0 : le coupon à détacher du ticket, quand les deux tirages ne plaisent pas
 coupon: Envoyer 1 carte postale au bar
@@ -151,15 +180,6 @@ prix:
     - Faire la vaisselle, vaut 3 verres
     - Remplir la carafe d'eau
     - Servir l'apéro 10 minutes
-  confidence:
-    - Ton pire souvenir de camping
-    - Ta première idole
-    - Le plat que tu rates toujours
-    - Ta chanson honteuse
-    - Un surnom d'enfance
-    - Ta dernière recherche avouable
-    - Ton talent parfaitement inutile
-    - 1 anecdote de vacances ratées
   credit:
     - Payable en 3 fois sans rire
     - Contre 1 invitation chez toi

@@ -189,7 +189,26 @@ CREATE TABLE IF NOT EXISTS tirage (          -- 0.27.0 : prix tirés par la cais
     sorte TEXT NOT NULL,
     rang INTEGER NOT NULL,                  -- 0 : premier tirage ; 1 : « Rejouer »
     texte TEXT NOT NULL,
+    ecrire INTEGER NOT NULL DEFAULT 0,      -- 0.28.0 : une anecdote à écrire sur le ticket
     PRIMARY KEY (soiree_id, cle, recette_id, sorte, rang)
+);
+CREATE TABLE IF NOT EXISTS present (         -- 0.28.0 : qui est là ; l'invité se reconnaît en ouvrant le lien
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    soiree_id INTEGER NOT NULL REFERENCES soiree(id) ON DELETE CASCADE,
+    code TEXT NOT NULL,                     -- au hasard : la page des invités ne voit jamais l'identifiant de carnet
+    personne_id TEXT NOT NULL DEFAULT '',   -- fiche de carnet ; vide : un prénom tapé à la main
+    prenom TEXT NOT NULL,
+    immich_id TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL,                   -- registre, douze_points, main
+    retire INTEGER NOT NULL DEFAULT 0       -- retiré au bar : la relecture suivante ne le remet pas
+);
+CREATE TABLE IF NOT EXISTS anecdote (        -- 0.28.0 : écrites par les invités, en attente dans À traiter ; effacées une fois réglées
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    personne_id TEXT NOT NULL DEFAULT '',
+    prenom TEXT NOT NULL DEFAULT '',
+    sujet TEXT NOT NULL,                    -- le prix tiré
+    texte TEXT NOT NULL,
+    le REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS commande (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -215,6 +234,7 @@ MIGRATIONS = [
     ("recette", "infos", "ALTER TABLE recette ADD COLUMN infos TEXT NOT NULL DEFAULT '{}'"),
     ("recette", "note", "ALTER TABLE recette ADD COLUMN note INTEGER"),
     ("recette", "illustration", "ALTER TABLE recette ADD COLUMN illustration TEXT"),          # 0.14.0
+    ("tirage", "ecrire", "ALTER TABLE tirage ADD COLUMN ecrire INTEGER NOT NULL DEFAULT 0"),   # 0.28.0
     ("soiree", "ferme_a", "ALTER TABLE soiree ADD COLUMN ferme_a REAL"),                     # 0.26.0
     # 0.11.0 : l'instant précis où l'équivalence a été posée : « Annuler » sait si c'est encore CETTE équivalence
     ("equivalence", "ajoutee_le", "ALTER TABLE equivalence ADD COLUMN ajoutee_le TEXT NOT NULL DEFAULT ''"),

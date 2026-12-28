@@ -50,3 +50,10 @@ def test_module_commun_maison(monkeypatch):
     monkeypatch.setenv("MAISON_PASSWORD", "court")                          # trop court : refusé
     with pytest.raises(SystemExit):
         charger()
+
+
+def test_la_grande_liste_part_comprimee(client):
+    nue = client.get("/api/recettes", headers={"Accept-Encoding": "identity"})
+    assert "content-encoding" not in nue.headers and nue.headers["cache-control"] == "no-store"
+    serree = client.get("/api/recettes", headers={"Accept-Encoding": "gzip"})
+    assert serree.headers["content-encoding"] == "gzip" and serree.json() == nue.json()

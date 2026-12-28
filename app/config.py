@@ -28,7 +28,7 @@ REPRISES = {"recherche_web": "COMPTOIR_RECHERCHE_WEB"}
 # test_secrets_jamais_dans_l_api le vérifie.
 REGLAGES_SECRETS: tuple[str, ...] = ()
 # Clés qui ne sortent jamais dans une sauvegarde (aucune n'est un réglage aujourd'hui : garde-fou explicite)
-EXCLUS_SAUVEGARDE = ("password", "mistral_cle", "mistral_url", "images_cle", "images_url", "images_url_secours", "ha_url", "ha_cle", "data")
+EXCLUS_SAUVEGARDE = ("password", "mistral_cle", "mistral_url", "images_cle", "images_url", "images_url_secours", "ha_url", "ha_cle", "carnet_url", "registre_url", "douze_points_url", "immich_url", "immich_cle", "data")
 
 
 @dataclass(frozen=True)
@@ -48,7 +48,17 @@ class Config:
     images_cle: str = ""                  # clé demandée par le PC (--api-key-file)
     ha_url: str = ""                      # 0.26.0 : Home Assistant (annonces.py) ; vide, ou clé vide : aucune notification
     ha_cle: str = ""                      # clé partagée avec HA : son webhook, et la porte /ha/soiree ; vide : porte fermée
+    carnet_url: str = ""                  # 0.28.0 (presents.py) : prénoms et portraits des présents, et les anecdotes validées
+    registre_url: str = ""                # qui est en séjour aujourd'hui
+    douze_points_url: str = ""            # les invités de la soirée du jour
+    immich_url: str = ""
+    immich_cle: str = ""                  # clé de lecture ; vide : pas de portrait, une initiale
     changelog: Path | None = None         # 0.11.0 : CHANGELOG.md lu par /api/changelog ; None = celui de l'image (main.CHANGELOG)
+
+
+def _adresse(nom: str, defaut: str) -> str:
+    """Adresse d'une appli de la même stack (nom du conteneur par défaut)."""
+    return (os.environ.get(nom, "").strip() or defaut).rstrip("/")
 
 
 def charger() -> Config:
@@ -67,4 +77,9 @@ def charger() -> Config:
         images_cle=os.environ.get("COMPTOIR_IMAGES_CLE", "").strip(),
         ha_url=os.environ.get("COMPTOIR_HA_URL", "").strip(),
         ha_cle=os.environ.get("COMPTOIR_HA_CLE", "").strip(),
+        carnet_url=_adresse("COMPTOIR_CARNET_URL", "http://carnet:8096"),
+        registre_url=_adresse("COMPTOIR_REGISTRE_URL", "http://registre:8090"),
+        douze_points_url=_adresse("COMPTOIR_DOUZE_POINTS_URL", "http://douze-points:8088"),
+        immich_url=_adresse("COMPTOIR_IMMICH_URL", "http://immich_server:2283"),
+        immich_cle=os.environ.get("COMPTOIR_IMMICH_CLE", "").strip(),
     )

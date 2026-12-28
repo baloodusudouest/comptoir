@@ -5,6 +5,7 @@
   import { soiree, ouvrirSoiree, suivreSoiree } from '$lib/soiree.svelte.js'
   import { Button } from '$lib/components/ui/button/index.js'
   import BoutonMaintenu from '$lib/components/BoutonMaintenu.svelte'
+  import Presents from '$lib/components/Presents.svelte'
   import CommandeInvite from '$lib/components/CommandeInvite.svelte'
   import Repliable from '$lib/components/Repliable.svelte'
 
@@ -54,6 +55,7 @@
     {:else}
       <p class="text-secondaire text-muted-foreground">Aucune commande à préparer.</p>
     {/if}
+    <Presents />
     {#if passees.length}
       <Repliable titre="Déjà passées" nombre={passees.length} seuil={0} ouvert={false}>
         <ul class="divide-y text-secondaire" aria-label="Commandes passées">

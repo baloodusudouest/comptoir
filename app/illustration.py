@@ -20,7 +20,8 @@ import yaml
 from .ingredients import Arbre, normaliser
 
 FICHIER = Path(__file__).parent / "donnees" / "illustration.yaml"
-VERSION_REGLES = 3              # 2 : le nom de l'alcool sur l'étiquette (0.18.0) ; 3 : mignonnettes des autres alcools (0.19.0)
+VERSION_REGLES = 4              # 2 : le nom de l'alcool sur l'étiquette (0.18.0) ; 3 : mignonnettes des autres alcools (0.19.0)
+                                # 4 : fruit peint sur les liqueurs, rhum blanc, ambré ou brun (0.20.0)
 ELEMENTS_MAX = 4
 ELEMENTS_AVEC_PETITES = 2       # les mignonnettes prennent la place
 PETITES_MAX = 3
@@ -127,12 +128,22 @@ def _couleur(utiles: list[tuple[dict, dict]], inconnus: bool) -> str | None:
 STYLE = "Dark warm brown background, visible brush strokes, rich colours, simple shapes, vintage cocktail book illustration."
 
 
+def _avec_dessin(r: dict, categorie: str) -> dict:
+    """Une liqueur porte le dessin de son fruit : `dessin`, sinon ce qu'on poserait sur la table (`voir`)."""
+    return {**r, "dessin": r.get("dessin") or (r.get("voir") if categorie == "liqueurs" else None)}
+
+
+def _dessin(r: dict) -> str:
+    """Formulation A de l'essai du 28/12/2026 : petit dessin, mots tous justes ; un grand dessin faisait écrire « VOKA »."""
+    return f" under a small painting of {r['dessin']}" if r.get("dessin") else ""
+
+
 def _bouteilles(alcools: list[tuple[dict, dict, str]]) -> tuple[dict | None, list[dict]]:
     """La grande bouteille (l'alcool versé en plus grande quantité ; à égalité, le spiritueux, puis l'ordre de la recette) et les
     mignonnettes des autres, une par nom, les trois plus versées au plus, dans l'ordre de la recette."""
     rang = {"spiritueux": 0, "vins": 1, "liqueurs": 2}
     trouves = [(-(l.get("quantite") or 0) * CL_PAR_UNITE.get(l.get("unite") or "", 0), rang[c], i, r)
-               for i, (l, r, c) in enumerate(alcools) if c in rang and r.get("bouteille")]
+               for i, (l, r, c) in enumerate((l, _avec_dessin(r, c), c) for l, r, c in alcools) if c in rang and r.get("bouteille")]
     if not trouves:
         return None, []
     trouves.sort(key=lambda t: (not t[3].get("etiquette"), *t[:3]))
@@ -149,12 +160,14 @@ def _phrases(verre_id: str, verre: str, scene: str, grande: dict | None, petites
     Avec une étiquette, plus de « no text, no letters » : cela contredirait le mot demandé (essai du 28/12/2026)."""
     debut = f"Gouache painted illustration of one cocktail in {verre}"
     bouteille, etiquette = (grande["bouteille"], grande.get("etiquette")) if grande else (None, None)
-    if etiquette and petites:                               # essai du 28/12/2026 : 28 mots justes sur 28, jusqu'à 4 bouteilles
-        combien = ("one tiny miniature bottle", "two tiny miniature bottles", "three tiny miniature bottles")[len(petites) - 1]
-        liste = ", ".join(f'a miniature of {r["bouteille"]} whose label reads "{r["etiquette"]}"' for r in petites)
-        return [f"{debut}.", scene, f'Behind the glass, one large glass bottle of {bouteille} whose wide cream paper label reads "{etiquette}" in large bold black capital letters.',
-                f"Beside the glass, {combien}, much smaller than the glass, with cream paper labels in bold black capital letters: {liste}.",
-                "Exactly one cocktail glass, square composition. No people, no hands.", STYLE]
+    if etiquette and (petites or grande.get("dessin")):     # essais du 28/12/2026 : tous les mots justes, jusqu'à 4 bouteilles
+        dites = [f"{debut}.", scene, f'Behind the glass, one large glass bottle of {bouteille} whose wide cream paper label reads "{etiquette}" '
+                 f"in large bold black capital letters{_dessin(grande)}."]
+        if petites:
+            combien = ("one tiny miniature bottle", "two tiny miniature bottles", "three tiny miniature bottles")[len(petites) - 1]
+            liste = ", ".join(f'a miniature of {r["bouteille"]} whose label reads "{r["etiquette"]}"{_dessin(r)}' for r in petites)
+            dites.append(f"Beside the glass, {combien}, much smaller than the glass, with cream paper labels in bold black capital letters: {liste}.")
+        return [*dites, "Exactly one cocktail glass, square composition. No people, no hands.", STYLE]
     if bouteille and etiquette and verre_id != "haut":      # formulation B : 10 étiquettes entières sur 10
         return [f"{debut} standing in front of one glass bottle of {bouteille}. The bottle faces the viewer and its wide cream paper label "
                 f'is fully visible beside the glass, with the single word "{etiquette}" hand-painted in large bold black capital letters.',

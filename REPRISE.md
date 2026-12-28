@@ -2,6 +2,8 @@
 
 À lire en premier ; mis à jour dans le même commit que le code.
 
+> **0.20.0 (28/12/2026)** : fruit peint sur l'étiquette des liqueurs (`dessin`, sinon `voir` pour la catégorie liqueurs ; `illustration._dessin`) et rhums nommés. Formulation A de `sonde-comptoir-images-6.ps1` ; la B (dessin qui remplit l'étiquette) fait des fautes d'orthographe, ne pas la reprendre. Jamais essayé depuis Comptoir sur la vraie installation.
+>
 > **0.19.0 (28/12/2026)** : grande bouteille et mignonnettes (`illustration._bouteilles`, volumes par `CL_PAR_UNITE`, `PETITES_MAX` 3). Phrase = formulation A de l'essai du 28/12 (`sonde-comptoir-images-5.ps1`) ; la B (composition imposée) changeait 7 verres sur 10, ne pas la reprendre. `unite` est lue avec les lignes. Jamais essayé depuis Comptoir sur la vraie installation.
 >
 > **0.18.0 (28/12/2026)** : nom de l'alcool sur l'étiquette (`etiquette` dans `illustration.yaml`, 10 signes au plus, sans accent ni marque ; test dédié). `illustration._phrases` : formulation B de l'essai du 28/12 (étiquette entière 10 sur 10), sauf `haut` qui garde la A (la B lui dessine un pied, 2 sur 2) ; sans étiquette, l'ancienne phrase. L'empreinte ne change pas : les images d'avant restent jusqu'à « Refaire ». Contrôle possible en tranche 3 : qwen2.5vl a bien lu les 20 étiquettes (7 s). Jamais essayé depuis Comptoir sur la vraie installation.

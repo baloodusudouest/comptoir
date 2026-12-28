@@ -1,5 +1,18 @@
 # Journal des versions
 
+## 0.20.0 — 28 décembre 2026 (le fruit sur les liqueurs, et le bon rhum)
+### Demandes du propriétaire
+- Faire la différence entre rhum blanc et rhum brun.
+- Peindre le fruit sur l'étiquette des liqueurs.
+### Images
+- Étiquettes RHUM BLANC, RHUM AMBRE, RHUM BRUN, RHUM VIEUX, RHUM EPICE ; un cocktail à deux rhums montre les deux bouteilles.
+- Liqueurs : un petit dessin sous le mot (pêche, cassis, orange, amandes, grains de café…), sur la grande bouteille comme sur les mignonnettes. Aussi sur le kirsch, la poire et la mirabelle.
+- Essai sur le PC : tous les mots justes avec le petit dessin. Le grand dessin est écarté : il a fait écrire « VOKA » et « PROSECCCO ».
+- Les images déjà faites changent avec « Refaire ».
+### Serveur
+- `dessin` dans `donnees/illustration.yaml` ; règles en version 4. Rien d'autre ne change.
+- Jamais essayé sur la vraie installation : l'image demandée depuis Comptoir (l'essai du PC employait les mêmes phrases).
+
 ## 0.19.0 — 28 décembre 2026 (une grande bouteille et des mignonnettes)
 ### Demande du propriétaire
 - Quand un cocktail a plusieurs alcools : une grande bouteille pour le principal, des mignonnettes à côté pour les autres, chacune avec son nom.

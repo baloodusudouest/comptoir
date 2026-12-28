@@ -86,7 +86,7 @@ def test_de_l_envie_au_verre(bar, navigateur, taille):
     assert (recue["prenom"], recue["prix"], recue["etat"]) == ("<i>Zoé</i>", prix, "attente")
     if taille == "iphone":
         bar.post(f"/api/soiree/commandes/{recue['id']}", json={"etat": "servie"})
-        page.get_by_role("heading", name="À la tienne").wait_for(timeout=8000)
+        page.get_by_role("heading", name="Ton verre est prêt").wait_for(timeout=8000)
         page.get_by_role("button", name="Revoir la carte").click()
     else:
         page.get_by_role("button", name="Au suivant").click()
@@ -104,13 +104,17 @@ def test_le_bar_recoit_et_ferme(bar, navigateur, taille):
     page.fill("#mot-de-passe", "demo-demo-demo")
     page.click("button[type=submit]")
     page.get_by_role("region", name="Soirée").wait_for()
-    avant = page.locator("ul[aria-label='Commandes à servir'] > li").count()
+    bar.post("/api/soiree", json={"ouverte": False})                          # les commandes des autres essais s'en vont
+    soiree = bar.post("/api/soiree", json={"ouverte": True}).json()
+    page.reload()
+    page.get_by_text("Aucune commande à préparer").wait_for()
+    avant = 0
     ami = httpx.Client(base_url=bar.base_url)
     ami.get(f"/invites/{soiree['jeton']}/etat")
     k = ami.get(f"/invites/{soiree['jeton']}/cocktails?envie=moment").json()["cocktails"][0]
     ami.post(f"/invites/{soiree['jeton']}/commandes", json={"recette": k["id"], "envie": k["envie"], "prenom": "<b>Nino</b>"})
     page.get_by_text("<b>Nino</b>").first.wait_for(timeout=5500)              # critère 4 : moins de cinq secondes, et du texte, pas du HTML
-    assert page.locator("ul[aria-label='Commandes à servir'] > li").count() == avant + 1
+    assert page.locator("ul[aria-label='Commandes à préparer'] > li").count() == avant + 1
     page.get_by_role("link", name="Partager le lien").click()                 # vers l'onglet Invités
     codes = page.locator("[data-adresse]")
     codes.first.wait_for()
@@ -131,9 +135,10 @@ def test_le_bar_recoit_et_ferme(bar, navigateur, taille):
         sans_debordement(page)
     assert len(bar.get("/api/soiree").json()["commandes"]) == nombre
     page.goto(f"{bar.base_url}/#/au-bar")
-    page.locator("ul[aria-label='Commandes à servir'] > li").first.wait_for()
+    page.locator("ul[aria-label='Commandes à préparer'] > li").first.wait_for()
     sans_debordement(page)
-    page.locator("ul[aria-label='Commandes à servir'] > li").last.get_by_role("button", name="Préparer").click()
+    page.locator("ul[aria-label='Commandes à préparer'] > li").last.get_by_role("button", name="Ouvrir le cocktail").click()
+    page.get_by_role("link", name="Préparer").click()
     page.get_by_text("Étape 1 sur 1").wait_for()
     assert bar.get("/api/soiree").json()["commandes"][-1]["etat"] == "preparation"
     page.goto(f"{bar.base_url}/#/reglages")
@@ -159,3 +164,54 @@ def test_le_bar_recoit_et_ferme(bar, navigateur, taille):
     dehors.goto(f"{bar.base_url}/invites/{soiree['jeton']}")
     dehors.get_by_role("heading", name="Le bar est fermé").wait_for()
     assert erreurs == []
+
+
+@pytest.mark.parametrize("taille", ("couchee", "iphone"))
+def test_de_la_tuile_a_pret(bar, navigateur, taille):
+    """0.26.0 : la commande entre dans À traiter ; tuile, cocktail, Préparer, « Prêt », et le téléphone de l'ami le dit."""
+    bar.post("/api/soiree", json={"ouverte": False})
+    soiree = bar.post("/api/soiree", json={"ouverte": True}).json()
+    page = navigateur.new_page(viewport=dict(zip(("width", "height"), TAILLES[taille])))
+    erreurs = []
+    page.on("pageerror", lambda e: erreurs.append(str(e)))
+    page.goto(f"{bar.base_url}/")
+    page.fill("#mot-de-passe", "demo-demo-demo")
+    page.click("button[type=submit]")
+    page.goto(f"{bar.base_url}/#/a-traiter")
+    page.get_by_role("heading", name="À traiter").wait_for()
+    assert page.locator("li#commande").count() == 0
+
+    ami = navigateur.new_page(viewport=dict(zip(("width", "height"), TAILLES["iphone"])))
+    ami.goto(f"{bar.base_url}/invites/{soiree['jeton']}")
+    ami.locator(".envies a").first.click()
+    ami.locator(".cocktails a").first.click()
+    cocktail = ami.locator("h1").first.inner_text()
+    ami.get_by_role("button", name="J'accepte le prix").click()
+    ami.get_by_text("Le bar est prévenu").wait_for()
+
+    page.locator("li#commande a").click(timeout=6000)                       # la tuile arrive seule, sans recharger
+    page.get_by_text("Prix :").first.wait_for()
+    sans_debordement(page)
+    _voir(page, f"liste-{taille}")
+    page.get_by_role("button", name="Ouvrir le cocktail").click()
+    page.get_by_role("region", name="Commande").wait_for()
+    ami.get_by_text("Ça secoue au bar").wait_for(timeout=6000)
+    sans_debordement(page)
+    _voir(page, f"fiche-{taille}")
+    page.get_by_role("link", name="Préparer").click()
+    page.get_by_role("heading", name="Ingrédients à verser").wait_for(state="attached")
+    sans_debordement(page)
+    _voir(page, f"preparer-{taille}")
+    page.get_by_role("button", name="Prêt").click()
+    page.get_by_role("heading", name="À traiter").wait_for()
+    page.wait_for_timeout(400)
+    assert page.locator("li#commande").count() == 0
+    ami.get_by_text("Ton verre est prêt").wait_for(timeout=6000)
+    _voir(ami, f"ami-{taille}")
+    assert cocktail and erreurs == []
+
+
+def _voir(page, nom):
+    """Captures gardées seulement si on les demande (COMPTOIR_CAPTURES=/dossier)."""
+    if os.environ.get("COMPTOIR_CAPTURES"):
+        page.screenshot(path=f"{os.environ['COMPTOIR_CAPTURES']}/{nom}.png")

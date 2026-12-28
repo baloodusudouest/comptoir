@@ -37,7 +37,7 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from PIL import Image
 
-from . import __version__, epub, illustration, journal as historique, maison, mistral, soiree
+from . import __version__, annonces, epub, illustration, journal as historique, maison, mistral, soiree
 from .auth import COMMUN, DUREE, Sessions, en_https
 from .base import Base, instant_precis, maintenant
 from .calcul import Bar, calculer, manquants
@@ -152,7 +152,8 @@ async def cycle(app: FastAPI):
                                   MoteurPC(cfg.images_url, cfg.images_url_secours, cfg.images_cle, ETAT.get("client_images")),
                                   _noter, maintenant, _demande_illustration)
     ETAT["images"].reprendre()                # 0.17.0 : la file laissée par l'arrêt précédent
-    ETAT["soirees"] = soiree.Soirees(base)
+    ETAT["annonces"] = annonces.Annonces(cfg.ha_url, cfg.ha_cle, ETAT.get("client_ha"))
+    ETAT["soirees"] = soiree.Soirees(base, au_reglement=_commandes_reglees)
     ETAT["soirees"].amorcer()
     ETAT["soirees"].purger()
     if cfg.travail_auto:
@@ -185,6 +186,7 @@ async def cycle(app: FastAPI):
         await asyncio.gather(*taches, return_exceptions=True)
         travail.arreter()
         await asyncio.to_thread(ETAT["images"].arreter)
+        ETAT["annonces"].arreter()
         base.fermer()
 
 
@@ -351,7 +353,7 @@ def _calcul() -> dict:
 
 
 def _compte_a_traiter() -> int:
-    return (0 if ETAT.get("donnees_ecriture", True) else 1) + B().un("""SELECT COUNT(*) n FROM a_traiter t LEFT JOIN recette r ON r.id = t.recette_id LEFT JOIN livre l ON l.id = r.livre_id
+    return len(_commandes_a_traiter()) + (0 if ETAT.get("donnees_ecriture", True) else 1) + B().un("""SELECT COUNT(*) n FROM a_traiter t LEFT JOIN recette r ON r.id = t.recette_id LEFT JOIN livre l ON l.id = r.livre_id
                       WHERE t.resolu_le IS NULL AND (t.recette_id IS NULL OR (l.supprime_le IS NULL AND r.etat != 'ignore'))""")["n"]
 
 
@@ -1368,12 +1370,18 @@ def retirer_equivalence(a: str, b: str):
 
 # ================================================================ À traiter
 
-TYPES = {"recette": "Recettes à vérifier", "ingredient": "Nouveaux ingrédients", "origine": "Origines à vérifier", "evoque": "Lieux évoqués ambigus"}
+TYPES = {"commande": "Commandes des invités", "recette": "Recettes à vérifier", "ingredient": "Nouveaux ingrédients", "origine": "Origines à vérifier", "evoque": "Lieux évoqués ambigus"}
+
+
+def _commandes_a_traiter() -> list[dict]:
+    """0.26.0 : les commandes de la soirée ouverte que le bar n'a pas encore rendues prêtes, la plus ancienne d'abord."""
+    s = S().ouverte()
+    return [{**c, "type": "commande"} for c in S().commandes(s) if c["etat"] in soiree.OUVERTES] if s else []
 
 
 def _elements_a_traiter() -> list[dict]:
-    """Les questions en attente (une ligne par question). Une seule requête, pour l'écran ET pour l'Anneau (contrat 4)."""
-    return B().lire("""SELECT t.*, r.titre recette_titre, r.texte_original, l.titre livre FROM a_traiter t
+    """Les commandes des invités, puis les questions en attente (une ligne chacune), pour l'écran ET pour l'Anneau (contrat 4)."""
+    return _commandes_a_traiter() + B().lire("""SELECT t.*, r.titre recette_titre, r.texte_original, l.titre livre FROM a_traiter t
                        LEFT JOIN recette r ON r.id = t.recette_id LEFT JOIN livre l ON l.id = r.livre_id
                        WHERE t.resolu_le IS NULL AND (t.recette_id IS NULL OR (l.supprime_le IS NULL AND r.etat != 'ignore'))
                        ORDER BY t.id""")
@@ -1390,7 +1398,7 @@ def _tuiles_de(elements: list[dict]) -> list[dict]:
 
 def _tuiles_a_traiter() -> list[dict]:
     """Contrat 4 : les mêmes tuiles que l'écran, sous la forme lue par l'Anneau. L'id est celui de l'élément du DOM
-    (`id="recette"`, `id="ingredient"`, `id="origine"`, `id="evoque"`, et `id="donnees"` si le dossier de données refuse l'écriture) ;
+    (`id="commande"`, `id="recette"`, `id="ingredient"`, `id="origine"`, `id="evoque"`, et `id="donnees"` si le dossier de données refuse l'écriture) ;
     les libellés sont génériques."""
     return [{"id": t["type"], "nom": t["nom"], "nombre": t["nombre"]} for t in _tuiles_de(_elements_a_traiter())]
 
@@ -1404,6 +1412,8 @@ def a_traiter():
     for l in B().lire("SELECT recette_id, nom FROM ligne WHERE ingredient IS NULL"):
         inconnus.setdefault(normaliser(l["nom"]), set()).add(l["recette_id"])
     for e in elements:
+        if e["type"] == "commande":
+            continue
         e["donnees"] = json.loads(e["donnees"] or "{}")
         if e["type"] == "ingredient":
             p = e["donnees"].get("proposition")
@@ -1636,6 +1646,10 @@ TEXTES_SOURCES = {
                "lit": "Une phrase en anglais : le verre, la couleur, les fruits et les alcools du cocktail (écrits sur les étiquettes). Ni le livre, ni sa photo.",
                "ecrit": "Rien sur le PC. L'image rendue est gardée dans le dossier de données de Comptoir.",
                "reglage": "COMPTOIR_IMAGES_URL"},
+    "ha": {"role": "Te prévient sur ton téléphone quand un invité commande, et ouvre la soirée toute seule quand il y a des invités à la maison ou une soirée Douze points.",
+           "lit": "Rien. C'est Home Assistant qui appelle Comptoir pour ouvrir la soirée, avec une clé qui n'ouvre rien d'autre.",
+           "ecrit": "Une notification par commande : le prénom, le cocktail et le prix. Elle est retirée quand le verre est prêt.",
+           "reglage": "COMPTOIR_HA_CLE"},
     "livres": {"lit": "Les livres de cocktails que tu déposes en EPUB : le texte de chaque recette, ses pages du livre papier, "
                       "sa photo. Un livre protégé par DRM ne se lit pas.",
                "ecrit": "Rien chez un autre service. Les livres restent dans le dossier de données de Comptoir ; en supprimer un "
@@ -1715,6 +1729,12 @@ SERVICES.ajouter(
     regle=lambda: bool(ETAT["cfg"].images_url), reglage=TEXTES_SOURCES["images"]["reglage"],
     essai=_essai_images, guide={"note": TEXTES_SOURCES["images"]["role"]})
 SERVICES.ajouter(
+    "ha", "Home Assistant",
+    lit=TEXTES_SOURCES["ha"]["lit"], ecrit=TEXTES_SOURCES["ha"]["ecrit"],
+    regle=lambda: "annonces" in ETAT and ETAT["annonces"].relie, reglage=TEXTES_SOURCES["ha"]["reglage"],
+    essai=lambda: ETAT["annonces"].essai(), guide={"note": TEXTES_SOURCES["ha"]["role"]},
+    reglages_lien=[("ouverture_auto", "Laisser Home Assistant ouvrir la soirée")])
+SERVICES.ajouter(
     "livres", "Livres de cocktails", genre="source",
     lit=TEXTES_SOURCES["livres"]["lit"], ecrit=TEXTES_SOURCES["livres"]["ecrit"],
     contenu=lambda: _contenu_livres() if "base" in ETAT else None, importe_le=lambda: _importe_livres() if "base" in ETAT else None)
@@ -1756,7 +1776,7 @@ async def oublier_a_traiter(request: Request, appel):
 # « recherche_web », qui se règle sur la fiche Wikidata de Connexion (c'est un réglage de ce lien : sa clé ne change pas).
 
 NOMS_REGLAGES = {"recherche_web": "Recherche d'origine dans Wikidata", "nom_bar": "Nom du bar sur le ticket",
-                 "adresse_invites": "Adresse des invités"}
+                 "adresse_invites": "Adresse des invités", "ouverture_auto": "Laisser Home Assistant ouvrir la soirée"}
 ADRESSE_INVITES = re.compile(r"^https?://[A-Za-z0-9.\-\[\]:]+$")
 JOUR = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -1890,6 +1910,11 @@ NUMERO_INVITE = re.compile(r"^[A-Za-z0-9_-]{16,32}$")
 
 def S() -> soiree.Soirees:
     return ETAT["soirees"]
+
+
+def _commandes_reglees(ids: list[int]) -> None:
+    ETAT["annonces"].retirer(ids)
+    A_TRAITER.oublier()
 
 
 def _cartes_invites() -> dict[int, dict]:
@@ -2036,6 +2061,9 @@ def invites_commander(jeton: str, request: Request, corps: dict = Body(...)):
         id_ = S().commander(s, tablette, numero, c, envie, rang, corps.get("prenom"))
     except soiree.Refus as exc:
         raise HTTPException(409, str(exc)) from exc
+    A_TRAITER.oublier()
+    recue = S().commande(id_)
+    ETAT["annonces"].commande(id_, recue["titre"], recue["prenom"], recue["prix"])
     return {"id": id_}
 
 
@@ -2064,8 +2092,28 @@ def _soiree_vue() -> dict:
     commandes = S().commandes(s)
     adresse = R().get("adresse_invites")                     # revérifiée : une restauration peut remettre une vieille valeur
     return {"ouverte": True, "jeton": s["jeton"], "tablette": S().tablette(), "ouverte_le": s["ouverte_le"],
-            "ferme_le": s["ouverte_le"] + soiree.DUREE_S, "attente": sum(c["etat"] == "attente" for c in commandes),
+            "ferme_le": s["ferme_a"], "attente": sum(c["etat"] == "attente" for c in commandes),
             "commandes": commandes, "adresse": adresse if ADRESSE_INVITES.match(adresse) else ""}
+
+
+MOTIFS_OUVERTURE = {"sejour": "des invités sont à la maison", "douze_points": "une soirée Douze points commence"}
+
+
+@app.post("/ha/soiree")
+def ha_ouvrir_soiree(request: Request, corps: dict = Body(...)):
+    """0.26.0 : la seule porte de Home Assistant (Authorization: Bearer <COMPTOIR_HA_CLE>). Elle ouvre, elle ne ferme pas et
+    ne rend pas le lien des invités. Clé vide : porte fermée."""
+    cle = ETAT["cfg"].ha_cle
+    if not cle:
+        raise HTTPException(404, "Not Found")
+    if not maison.jeton_valide(maison.jeton_propose(request.headers), (cle,)):
+        raise HTTPException(401, "Clé refusée.")
+    motif = corps.get("motif")
+    if not isinstance(motif, str) or motif not in MOTIFS_OUVERTURE:
+        raise HTTPException(400, "Motif inconnu.")
+    if R().get("ouverture_auto") and S().ouvrir_seule(motif):
+        _noter("soiree", f"Soirée ouverte par Home Assistant : {MOTIFS_OUVERTURE[motif]}.")
+    return {"ouverte": bool(S().ouverte())}
 
 
 @app.get("/api/soiree")

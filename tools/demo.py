@@ -1,7 +1,7 @@
 """Serveur de démonstration : Comptoir avec les trois livres inventés importés et un bar à moitié rempli.
 
-Sert aux tests d'écran et aux captures. Rien n'est demandé à Internet : Wikidata, Mistral, le moteur d'images du PC et
-l'Anneau (sauvegardes) sont simulés.
+Sert aux tests d'écran et aux captures. Rien n'est demandé à Internet : Wikidata, Mistral, le moteur d'images du PC,
+Home Assistant et l'Anneau (sauvegardes) sont simulés.
 Usage : python -m tools.demo [port] [--invites]   (mot de passe : demo-demo-demo)
 """
 from __future__ import annotations
@@ -85,10 +85,11 @@ def faux_anneau(adresse: str, jeton: str) -> dict:
 def configurer(data: Path) -> None:
     main.ETAT.clear()
     main.ETAT["cfg"] = Config(password=MDP, data=data, static=RACINE / "app" / "static", attente_connexion=False,
-                              travail_auto=False, mistral_cle="demo", images_url="http://pc.demo:8368", wikidata_url="https://wikidata.demo/w/api.php")
+                              travail_auto=False, mistral_cle="demo", images_url="http://pc.demo:8368", ha_url="http://ha.demo:8123", ha_cle="demo", wikidata_url="https://wikidata.demo/w/api.php")
     main.ETAT["client_wikidata"] = httpx.Client(transport=httpx.MockTransport(faux_wikidata))
     main.ETAT["client_mistral"] = httpx.Client(transport=httpx.MockTransport(faux_mistral))
     main.ETAT["client_images"] = httpx.Client(transport=httpx.MockTransport(faux_pc))
+    main.ETAT["client_ha"] = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, json={})))
     main.ETAT["lire_anneau"] = faux_anneau
 
 

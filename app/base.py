@@ -169,7 +169,8 @@ CREATE TABLE IF NOT EXISTS soiree (          -- 0.20.0 : la carte des invités (
     jeton TEXT NOT NULL,                    -- lien des amis (QR code), mort avec la soirée
     graine TEXT NOT NULL,                   -- tirages au sort de la soirée
     ouverte_le REAL NOT NULL,
-    fermee_le REAL
+    fermee_le REAL,
+    ferme_a REAL                            -- 0.26.0 : fermeture prévue ; vide (avant 0.26) : douze heures après l'ouverture
 );
 CREATE TABLE IF NOT EXISTS soiree_info (     -- jeton de la tablette du bar, prix livrés déjà entrés
     cle TEXT PRIMARY KEY,
@@ -212,6 +213,7 @@ MIGRATIONS = [
     ("recette", "infos", "ALTER TABLE recette ADD COLUMN infos TEXT NOT NULL DEFAULT '{}'"),
     ("recette", "note", "ALTER TABLE recette ADD COLUMN note INTEGER"),
     ("recette", "illustration", "ALTER TABLE recette ADD COLUMN illustration TEXT"),          # 0.14.0
+    ("soiree", "ferme_a", "ALTER TABLE soiree ADD COLUMN ferme_a REAL"),                     # 0.26.0
     # 0.11.0 : l'instant précis où l'équivalence a été posée : « Annuler » sait si c'est encore CETTE équivalence
     ("equivalence", "ajoutee_le", "ALTER TABLE equivalence ADD COLUMN ajoutee_le TEXT NOT NULL DEFAULT ''"),
 ]

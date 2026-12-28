@@ -1,5 +1,19 @@
 # Journal des versions
 
+## 0.26.0 — 28 décembre 2026 (prévenu à chaque commande)
+### Demande du propriétaire
+- Recevoir une notification quand un invité commande, la retrouver dans À traiter, ouvrir le cocktail et appuyer sur Prêt.
+- Ouvrir la soirée toute seule quand il y a une soirée Douze points ou des invités à la maison.
+### Commandes des invités
+- Nouvelle tuile « Commandes des invités » dans À traiter, la première, lue aussi par l'Anneau. Elle ouvre la liste ; « Ouvrir le cocktail » montre la recette avec le prénom et le prix.
+- « Prêt » remplace « Servi » : sur la commande, sur le cocktail et à la dernière étape de Préparer. Le téléphone de l'ami affiche « Ton verre est prêt », et la commande quitte À traiter.
+### Home Assistant
+- Une notification par commande, retirée quand le verre est prêt, la commande annulée ou la soirée fermée. Home Assistant en panne : la commande arrive quand même au bar.
+- Home Assistant peut ouvrir la soirée. Des invités dorment à la maison : de 11 h le jour de l'arrivée à 3 h le lendemain du départ, sans coupure et avec le même lien ; les prix changent chaque jour. Soirée Douze points : jusqu'à 3 h du matin.
+- Fermée à la main, elle ne se rouvre pas avant le lendemain. À couper dans Connexion › Home Assistant.
+- À régler : `COMPTOIR_HA_URL` et `COMPTOIR_HA_CLE` dans la stack, et le paquet Home Assistant `medias/comptoir.yaml` (gardé hors de ce dépôt). Sans clé, rien ne change.
+- Jamais essayé sur la vraie installation.
+
 ## 0.25.0 — 28 décembre 2026 (le logo du bar)
 ### Demande du propriétaire
 - Mettre le logo du bar à l'accueil des invités, et en haut du ticket sans carré autour.

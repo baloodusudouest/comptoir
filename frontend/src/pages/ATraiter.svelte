@@ -1,14 +1,15 @@
 <script>
   // À traiter : une tuile par type de question, avec son nombre. Une tuile ouvre sa liste.
   // Rien n'est décidé seul : recettes douteuses, noms d'ingrédients inconnus, origines incertaines, lieux ambigus.
-  import { onMount } from 'svelte'
   import ArrowLeft from '@lucide/svelte/icons/arrow-left'
   import { api } from '$lib/api.js'
   import { recharger } from '$lib/donnees.svelte.js'
+  import { soiree } from '$lib/soiree.svelte.js'
   import { Button } from '$lib/components/ui/button/index.js'
   import AllerALaTuile from '$lib/services/AllerALaTuile.svelte'
   import Attente from '$lib/components/Attente.svelte'
   import Vide from '$lib/components/Vide.svelte'
+  import CommandeInvite from '$lib/components/CommandeInvite.svelte'
 
   let { sous = '' } = $props()
   let donnees = $state(null)
@@ -17,6 +18,7 @@
   let choix = $state({})       // id de la question → valeur saisie
 
   const explications = {
+    commande: 'Ouvre le cocktail, prépare-le, puis appuie sur Prêt. Ton ami le voit sur son téléphone ; s\'il a commandé sur la tablette du bar, appelle-le.',
     recette: 'Le découpage de ces recettes est incertain : compare avec le livre, puis valide ou corrige.',
     ingredient: 'Noms d\'ingrédients que Comptoir ne reconnaît pas. Une réponse vaut pour toutes les recettes qui les emploient.',
     origine: 'Wikidata propose plusieurs origines, ou une origine que Comptoir ne situe pas encore : choisis un « nouveau lieu » pour l\'ajouter.',
@@ -57,7 +59,9 @@
   let elements = $derived((donnees?.elements ?? []).filter((e) => e.type === sous))
   let parents = $derived(ingredients.filter((i) => i.niveau !== 'variante'))
   const parNom = (nom) => ingredients.find((i) => i.chemin.join(' › ') === nom || i.nom === nom)
-  onMount(charger)
+  // 0.26.0 : une commande qui arrive, ou qui vient d'être rendue prête, change la liste sans recharger la page
+  const suivies = $derived(soiree.commandes.map((c) => c.id + c.etat).join())
+  $effect(() => { suivies; charger() })
 </script>
 
 {#if !sous}
@@ -104,7 +108,9 @@
   <ul aria-label="Liste à traiter" class="grid gap-4">
     {#each elements as q (q.id)}
       <li class="rounded-2xl border bg-card p-5" data-bloc>
-        {#if q.type === 'recette'}
+        {#if q.type === 'commande'}
+          <CommandeInvite commande={q} />
+        {:else if q.type === 'recette'}
           <p class="carte-nom-petit">{q.recette_titre}</p>
           <p class="mt-1 text-secondaire text-muted-foreground">{q.livre} : {q.donnees.raisons?.join(', ')}</p>
           <pre class="mt-3 max-h-40 overflow-auto rounded-lg bg-secondary/50 p-3 font-sans text-secondaire whitespace-pre-wrap">{q.texte_original}</pre>

@@ -5,7 +5,7 @@
   // puis « Connexion » et « Réglages » en dernier. L'appli s'ouvre sur Au bar (ECRAN_PRINCIPAL, lib/config.js) quand
   // l'adresse est vide : « un cocktail ce soir » est le geste répété. Une adresse précise ouvre toujours l'écran demandé.
   // Adresses : #/au-bar · #/cocktails · #/cocktails/lieux · #/cocktails/conseils · #/cocktails/conseils/5 · #/cocktails/images · #/cocktail/12 ·
-  // #/cocktail/12/preparer (plein écran, sans rail) · #/invites · #/mon-bar · #/a-traiter · #/a-traiter/recette · #/connexion · #/reglages
+  // #/cocktail/12/preparer (plein écran, sans rail ; ?commande=3 : ouvert depuis une commande) · #/invites · #/mon-bar · #/a-traiter · #/a-traiter/recette · #/connexion · #/reglages
   import { onMount, tick } from 'svelte'
   import { fade } from 'svelte/transition'
   import Martini from '@lucide/svelte/icons/martini'
@@ -56,7 +56,8 @@
   function lireRoute() {
     const morceaux = location.hash.replace(/^#\/?/, '').split('?')[0].split('/').filter(Boolean)
     if (morceaux[0] === 'cocktail' && /^\d+$/.test(morceaux[1] || '')) {
-      return { page: 'cocktails', fiche: Number(morceaux[1]), preparer: morceaux[2] === 'preparer' }
+      return { page: 'cocktails', fiche: Number(morceaux[1]), preparer: morceaux[2] === 'preparer',
+               commande: Number(new URLSearchParams(location.hash.split('?')[1] || '').get('commande')) || null }
     }
     // Adresse vide : l'écran principal. Adresse inconnue : réécrite vers l'écran principal (l'adresse affichée dit vrai).
     const page = connues.includes(morceaux[0]) ? morceaux[0] : ECRAN_PRINCIPAL
@@ -111,6 +112,9 @@
   // Toute relecture des données (un geste dans un écran) remet le nombre à jour ; et une fois par minute (l'import et le
   // travail de nuit peuvent poser des questions sans qu'on touche à rien)
   $effect(() => { if (etat.maj && connecte) compter() })
+  // 0.26.0 : une commande d'invité compte dans À traiter dès qu'elle arrive, et n'y compte plus dès qu'elle est prête
+  const aPreparer = $derived(soiree.commandes.map((c) => c.id + c.etat).join())
+  $effect(() => { aPreparer; if (connecte) compter() })
   onMount(() => {
     verifier()
     const minuteur = setInterval(() => { if (connecte) compter() }, 60000)
@@ -137,7 +141,7 @@
       {#key route.page + (route.fiche ?? '') + (route.sous ?? '') + (route.detail ?? '')}
         <div in:fade={{ duration: 140 }}>
           {#if route.fiche}
-            <Fiche id={route.fiche} {session} />
+            <Fiche id={route.fiche} {session} commande={route.commande} />
           {:else if route.page === 'cocktails'}
             <Cocktails sous={route.sous} detail={route.detail} images={session.images} />
           {:else if route.page === 'invites'}

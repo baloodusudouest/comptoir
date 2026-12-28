@@ -97,7 +97,7 @@
   const SUITE = {
     attente: ['Le bar est prévenu', 'Installe-toi. Le prix se règle avant la première gorgée.'],
     preparation: ['Ça secoue au bar', 'Ton verre est en préparation. Révise ton paiement.'],
-    servie: ['À la tienne', "Ton verre t'attend. Le prix aussi."],
+    servie: ['Ton verre est prêt', 'Viens le chercher au bar. Le prix se règle maintenant.'],
     annulee: ['Petit drame au bar', "Le bar ne peut pas servir celui-là. Tu ne dois rien, garde ta dignité."],
   }
 

@@ -7,9 +7,11 @@
   import Check from '@lucide/svelte/icons/check'
   import { api } from '$lib/api.js'
   import { dose } from '$lib/donnees.svelte.js'
+  import { aPreparer, rendrePrete } from '$lib/soiree.svelte.js'
   import { doseur } from '$lib/doseur.js'
   import { Button } from '$lib/components/ui/button/index.js'
   import Attente from '$lib/components/Attente.svelte'
+  import BandeauCommande from '$lib/components/BandeauCommande.svelte'
   import Portions from '$lib/components/Portions.svelte'
 
   let { id } = $props()
@@ -19,6 +21,10 @@
   const reglage = parametres.get('litres')
     ? { mode: 'litres', verres: 1, litres: Math.min(20, Math.max(0.1, Number(parametres.get('litres')) || 1)) }
     : { mode: 'verres', verres: Math.min(50, Math.max(1, Math.round(Number(parametres.get('verres')) || 1))), litres: 1 }
+  const commande = Number(parametres.get('commande')) || null      // 0.26.0 : ouvert depuis une commande d'invité
+  const retour = `#/cocktail/${id}${commande ? `?commande=${commande}` : ''}`
+  let refus = $state('')
+  const pret = async () => { refus = ''; try { await rendrePrete(commande) } catch (e) { refus = e.message } }
   let facteur = $state(reglage.mode === 'verres' ? reglage.verres : 1)
   let etape = $state(0)
   let coches = $state(new Set())
@@ -76,10 +82,11 @@
   <div class="flex min-h-dvh flex-col px-[max(1rem,env(safe-area-inset-left))] pt-[calc(0.75rem+env(safe-area-inset-top))] pb-[calc(1rem+env(safe-area-inset-bottom))] md:px-8"
        ontouchstart={toucher} ontouchend={relacher} role="presentation">
     <header class="flex items-center justify-between gap-3">
-      <Button variant="outline" class="rounded-full" href={`#/cocktail/${r.id}`}><X class="size-4" aria-hidden="true" /> Quitter</Button>
+      <Button variant="outline" class="rounded-full" href={retour}><X class="size-4" aria-hidden="true" /> Quitter</Button>
       <Portions lignes={r.lignes} bind:facteur {reglage} grand />
     </header>
 
+    {#if commande}<BandeauCommande id={commande} bouton={false} classe="mt-4" />{/if}
     <h1 class="carte-nom mt-5 text-grand md:text-titre">{r.titre}</h1>
     {#if (r.infos ?? []).some((i) => i.nom === 'Verre' || i.nom === 'Déco')}
       <p class="mt-1 flex flex-wrap gap-x-5 text-muted-foreground">
@@ -118,10 +125,13 @@
           <Button variant="outline" onclick={precedent} disabled={etape === 0} class="h-16 rounded-2xl text-intertitre">Précédente</Button>
           {#if etape < etapes.length - 1}
             <Button onclick={suivant} class="h-16 rounded-2xl text-intertitre">Suivante</Button>
+          {:else if aPreparer(commande)}
+            <Button variant="valider" onclick={pret} class="h-16 rounded-2xl text-intertitre">Prêt</Button>
           {:else}
-            <Button href={`#/cocktail/${r.id}`} class="h-16 rounded-2xl text-intertitre">Santé !</Button>
+            <Button href={retour} class="h-16 rounded-2xl text-intertitre">Santé !</Button>
           {/if}
         </div>
+        {#if refus}<p class="mt-3 text-secondaire text-destructive" role="alert">{refus}</p>{/if}
       </section>
     </div>
   </div>

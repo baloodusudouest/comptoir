@@ -364,7 +364,10 @@ def test_la_soiree_se_ferme_seule_et_s_efface(bar):
     assert invite().get(f"/invites/{bar.soiree['jeton']}/etat").status_code == 404
     s.maintenant = lambda: depart + soiree.GARDE_S + 60
     s.purger()
-    assert main.B().un("SELECT COUNT(*) n FROM commande")["n"] == 0 and main.B().un("SELECT COUNT(*) n FROM prix_soiree")["n"] == 0
+    assert main.B().un("SELECT COUNT(*) n FROM commande")["n"] == 0
+    s.maintenant = lambda: depart + soiree.DUREE_S + soiree.GARDE_S + 60
+    s.purger()
+    assert main.B().un("SELECT COUNT(*) n FROM prix_soiree")["n"] == 0
 
 
 def test_ouvrir_deux_fois_garde_le_meme_lien(bar):

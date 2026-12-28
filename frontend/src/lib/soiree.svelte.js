@@ -17,6 +17,11 @@ export async function ouvrirSoiree(ouverte) { poser(await api.post('/api/soiree'
 export async function nouvelleTablette() { poser(await api.post('/api/soiree/tablette')) }
 export async function changerCommande(id, etat) { poser(await api.post(`/api/soiree/commandes/${id}`, { etat })) }
 
+/** La commande `id` si elle est encore à préparer (0.26.0). */
+export const aPreparer = (id) => soiree.commandes.find((c) => c.id === id && (c.etat === 'attente' || c.etat === 'preparation'))
+/** « Prêt » depuis un cocktail ouvert par une commande : retour à ce qui reste à traiter. */
+export async function rendrePrete(id) { await changerCommande(id, 'servie'); location.hash = '#/a-traiter' }
+
 // Le navigateur n'autorise le son qu'après un premier geste dans la page
 export function preparerSon() {
   try { audio ??= new AudioContext(); audio.resume?.() } catch { /* pas de son sur cet appareil */ }

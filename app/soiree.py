@@ -12,6 +12,7 @@ import random
 import re
 import secrets
 import time
+from datetime import datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 
@@ -21,7 +22,8 @@ from .base import Base
 from .ingredients import Arbre, normaliser
 
 FICHIER = Path(__file__).parent / "donnees" / "soiree.yaml"
-DUREE_S = 12 * 3600
+DUREE_S = 12 * 3600          # soirée ouverte à la main
+OUVRE_H, FIN_H = 11, 3       # 0.26.0 : ouverte par Home Assistant, de 11 h à 3 h du matin
 GARDE_S = 30 * 86400            # une soirée et ses prénoms s'effacent au bout de trente jours
 MEMES, AILLEURS = 6, 2          # huit cartes : six de l'envie, deux d'ailleurs
 COUPS_DE_COEUR = 4              # parmi les six : quatre favoris, deux qui n'en sont pas (0.24.0)
@@ -187,8 +189,9 @@ APERCU = {"id": 0, "graine": "apercu"}      # la carte vue depuis l'onglet Invit
 
 
 class Soirees:
-    def __init__(self, base: Base, horloge=time.time):
-        self.base, self.maintenant = base, horloge
+    def __init__(self, base: Base, horloge=time.time, au_reglement=lambda ids: None):
+        """`au_reglement` : appelé avec les commandes qui ne sont plus à préparer (prêtes, annulées, soirée fermée)."""
+        self.base, self.maintenant, self.au_reglement = base, horloge, au_reglement
 
     # ------------------------------------------------------------ prix modifiables
     def amorcer(self) -> None:
@@ -232,30 +235,71 @@ class Soirees:
 
     # ------------------------------------------------------------ ouvrir, fermer, liens
     def ouverte(self) -> dict | None:
-        s = self.base.un("SELECT * FROM soiree WHERE fermee_le IS NULL ORDER BY id DESC LIMIT 1")
-        if s and self.maintenant() - s["ouverte_le"] >= DUREE_S:
+        s = self.base.un("SELECT id, jeton, graine, ouverte_le, COALESCE(ferme_a, ouverte_le + ?) ferme_a FROM soiree "
+                         "WHERE fermee_le IS NULL ORDER BY id DESC LIMIT 1", DUREE_S)
+        if s and self.maintenant() >= s["ferme_a"]:
             self.fermer()                                    # oubliée ouverte : elle se ferme seule
             return None
         return s
 
-    def ouvrir(self) -> dict:
+    def ouvrir(self, ferme_a: float | None = None) -> dict:
         self.purger()
         with self.base.transaction():                        # deux clics en même temps : une seule soirée
             deja = self.ouverte()
             if deja:
                 return deja
-            self.base.ecrire("INSERT INTO soiree (jeton, graine, ouverte_le) VALUES (?, ?, ?)",
-                             secrets.token_urlsafe(16), secrets.token_hex(8), self.maintenant())
+            self.base.ecrire("INSERT INTO soiree (jeton, graine, ouverte_le, ferme_a) VALUES (?, ?, ?, ?)",
+                             secrets.token_urlsafe(16), secrets.token_hex(8), self.maintenant(), ferme_a or self.maintenant() + DUREE_S)
         return self.ouverte()
+
+    def ouvrir_seule(self, motif: str) -> bool:
+        """Ouverture demandée par Home Assistant (0.26.0) ; vrai si la soirée vient de s'ouvrir.
+
+        « douze_points » : au signal, jusqu'à 3 h du matin. « sejour », répété tant que des invités dorment ici : de 11 h le jour
+        de l'arrivée à 3 h le lendemain du départ, sans coupure et avec le même lien ; chaque jour repousse la fermeture d'un jour.
+        Une soirée fermée à la main ne se rouvre pas avant le lendemain."""
+        t = datetime.fromtimestamp(self.maintenant())
+        jour = (t if motif == "sejour" else t - timedelta(hours=FIN_H)).date()
+        fin = datetime.combine(jour + timedelta(days=1), datetime.min.time().replace(hour=FIN_H)).timestamp()
+        matin = motif == "sejour" and t.hour < OUVRE_H
+        with self.base.transaction():
+            vu = (self.base.un("SELECT valeur FROM soiree_info WHERE cle = ?", f"auto_{motif}") or {}).get("valeur", "")
+            s = self.ouverte()
+            if s:
+                if matin and vu not in (jour.isoformat(), (jour - timedelta(days=1)).isoformat()):
+                    return False                             # matin de l'arrivée : la soirée de la veille ne se prolonge pas
+                self.base.ecrire("UPDATE soiree SET ferme_a = ? WHERE id = ?", max(fin, s["ferme_a"]), s["id"])
+            elif matin or vu == jour.isoformat():
+                return False
+            else:
+                self.ouvrir(fin)
+            if not matin:
+                self._changer_les_prix(jour.isoformat())
+            self.base.ecrire("INSERT OR REPLACE INTO soiree_info (cle, valeur) VALUES (?, ?)", f"auto_{motif}", jour.isoformat())
+            return not s
+
+    def _changer_les_prix(self, jour: str) -> None:
+        """Un séjour dure plusieurs jours sur le même lien : à 11 h, les tirages et les prix de la veille sont refaits."""
+        vu = self.base.un("SELECT valeur FROM soiree_info WHERE cle = 'jour_des_prix'")
+        if vu and vu["valeur"] == jour:
+            return
+        self.base.ecrire("INSERT OR REPLACE INTO soiree_info (cle, valeur) VALUES ('jour_des_prix', ?)", jour)
+        s = self.ouverte()
+        if datetime.fromtimestamp(s["ouverte_le"]).date().isoformat() != jour:
+            self.base.ecrire("UPDATE soiree SET graine = ? WHERE id = ?", secrets.token_hex(8), s["id"])
+            self.base.ecrire("DELETE FROM prix_soiree WHERE soiree_id = ?", s["id"])
 
     def fermer(self) -> None:
         with self.base.transaction() as cnx:
+            ids = [c["id"] for c in self.base.lire("SELECT id FROM commande WHERE etat IN ('attente', 'preparation')")]
             cnx.execute("UPDATE commande SET etat = 'annulee' WHERE etat IN ('attente', 'preparation') "
                         "AND soiree_id IN (SELECT id FROM soiree WHERE fermee_le IS NULL)")
             cnx.execute("UPDATE soiree SET fermee_le = ? WHERE fermee_le IS NULL", (self.maintenant(),))
+        self.au_reglement(ids)
 
     def purger(self) -> None:
-        self.base.ecrire("DELETE FROM soiree WHERE ouverte_le < ?", self.maintenant() - GARDE_S)
+        self.base.ecrire("DELETE FROM soiree WHERE COALESCE(ferme_a, ouverte_le) < ?", self.maintenant() - GARDE_S)
+        self.base.ecrire("DELETE FROM commande WHERE le < ?", self.maintenant() - GARDE_S)      # long séjour : les prénoms, eux, partent à trente jours
 
     def tablette(self, nouveau: bool = False) -> str:
         with self.base.transaction():
@@ -316,13 +360,17 @@ class Soirees:
         with self.base.transaction():
             if not tablette and self.en_cours(soiree, appareil):
                 raise Refus("Ton verre précédent est encore au bar. Va le chercher d'abord.")
-            n = self.base.un("SELECT COUNT(*) n, SUM(etat IN ('attente', 'preparation')) ouvertes FROM commande WHERE soiree_id = ?", soiree["id"])
+            n = self.base.un("SELECT COUNT(*) n, SUM(etat IN ('attente', 'preparation')) ouvertes FROM commande WHERE soiree_id = ? AND le > ?",
+                             soiree["id"], self.maintenant() - DUREE_S)
             if (n["ouvertes"] or 0) >= EN_COURS_MAX or n["n"] >= PAR_SOIREE_MAX:
                 raise Refus("Le barman est débordé. Va le voir directement, avec un sourire.")
             return self.base.ecrire(
                 "INSERT INTO commande (soiree_id, recette_id, titre, envie, prix, prenom, appareil, le) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 soiree["id"], recette["id"], recette["titre"], envie, prix[rang] if 0 <= rang < len(prix) else prix[0],
                 _propre(prenom, PRENOM_MAX), "" if tablette else appareil, self.maintenant())
+
+    def commande(self, id_: int) -> dict:
+        return self.base.un("SELECT titre, prenom, prix FROM commande WHERE id = ?", id_)
 
     def en_cours(self, soiree: dict, appareil: str) -> dict | None:
         return self.base.un("SELECT id, titre, etat, prix FROM commande WHERE soiree_id = ? AND appareil = ? AND appareil != '' "
@@ -334,8 +382,8 @@ class Soirees:
                             id_, soiree["id"], appareil)
 
     def pause(self, soiree: dict, appareil: str) -> bool:
-        return bool(appareil) and self.base.un("SELECT COUNT(*) n FROM commande WHERE soiree_id = ? AND appareil = ? AND etat != 'annulee'",
-                                               soiree["id"], appareil)["n"] >= PAUSE_APRES
+        return bool(appareil) and self.base.un("SELECT COUNT(*) n FROM commande WHERE soiree_id = ? AND appareil = ? AND etat != 'annulee' AND le > ?",
+                                               soiree["id"], appareil, self.maintenant() - DUREE_S)["n"] >= PAUSE_APRES
 
     def commandes(self, soiree: dict) -> list[dict]:
         noms = regles()["par_envie"]
@@ -350,6 +398,8 @@ class Soirees:
         if not c:
             raise Refus("Cette commande n'existe plus.")
         self.base.ecrire("UPDATE commande SET etat = ? WHERE id = ?", etat, id_)
+        if etat not in OUVERTES:
+            self.au_reglement([id_])
         return c
 
 

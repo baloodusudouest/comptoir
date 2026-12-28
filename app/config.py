@@ -19,7 +19,8 @@ APPLI = "comptoir"
 # Réglages fait foi.
 REGLAGES = {"recherche_web": True,       # origine des cocktails dans Wikidata (lecture seule)
             "nom_bar": "Bar de la maison",   # 0.20.0 : en haut du ticket des invités
-            "adresse_invites": ""}       # 0.20.0 : adresse mise dans le QR code ; vide : celle de la page ouverte
+            "adresse_invites": "",       # 0.20.0 : adresse mise dans le QR code ; vide : celle de la page ouverte
+            "ouverture_auto": True}      # 0.26.0 : Home Assistant peut ouvrir la soirée (invités à la maison, Douze points)
 REPRISES = {"recherche_web": "COMPTOIR_RECHERCHE_WEB"}
 # Réglages secrets (charte § 3.9) : aucun. La clé de Mistral vit dans la stack (COMPTOIR_MISTRAL_CLE), celle des
 # images du PC aussi (COMPTOIR_IMAGES_CLE), jamais dans reglages.json ni dans
@@ -27,7 +28,7 @@ REPRISES = {"recherche_web": "COMPTOIR_RECHERCHE_WEB"}
 # test_secrets_jamais_dans_l_api le vérifie.
 REGLAGES_SECRETS: tuple[str, ...] = ()
 # Clés qui ne sortent jamais dans une sauvegarde (aucune n'est un réglage aujourd'hui : garde-fou explicite)
-EXCLUS_SAUVEGARDE = ("password", "mistral_cle", "mistral_url", "images_cle", "images_url", "images_url_secours", "data")
+EXCLUS_SAUVEGARDE = ("password", "mistral_cle", "mistral_url", "images_cle", "images_url", "images_url_secours", "ha_url", "ha_cle", "data")
 
 
 @dataclass(frozen=True)
@@ -45,6 +46,8 @@ class Config:
     images_url: str = ""                  # 0.14.0 : moteur d'images du PC (sd-server), par le Wi-Fi ; vide : pas de bouton « Générer »
     images_url_secours: str = ""          # le même PC par le câble, essayé seulement si le Wi-Fi ne répond pas
     images_cle: str = ""                  # clé demandée par le PC (--api-key-file)
+    ha_url: str = ""                      # 0.26.0 : Home Assistant (annonces.py) ; vide, ou clé vide : aucune notification
+    ha_cle: str = ""                      # clé partagée avec HA : son webhook, et la porte /ha/soiree ; vide : porte fermée
     changelog: Path | None = None         # 0.11.0 : CHANGELOG.md lu par /api/changelog ; None = celui de l'image (main.CHANGELOG)
 
 
@@ -62,4 +65,6 @@ def charger() -> Config:
         images_url=os.environ.get("COMPTOIR_IMAGES_URL", "").strip(),
         images_url_secours=os.environ.get("COMPTOIR_IMAGES_URL_SECOURS", "").strip(),
         images_cle=os.environ.get("COMPTOIR_IMAGES_CLE", "").strip(),
+        ha_url=os.environ.get("COMPTOIR_HA_URL", "").strip(),
+        ha_cle=os.environ.get("COMPTOIR_HA_CLE", "").strip(),
     )

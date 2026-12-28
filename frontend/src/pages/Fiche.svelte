@@ -17,13 +17,14 @@
   import Attente from '$lib/components/Attente.svelte'
   import BoutonMaintenu from '$lib/components/BoutonMaintenu.svelte'
   import Editeur from '$lib/components/Editeur.svelte'
+  import BandeauCommande from '$lib/components/BandeauCommande.svelte'
 
-  let { id, session } = $props()
+  let { id, session, commande = null } = $props()
   let r = $state(null)
   let erreur = $state('')
   let facteur = $state(1)                      // 2 verres → 2 ; 1,5 l d'un verre de 12 cl → 12,5
   let reglage = $state({ mode: 'verres', verres: 1, litres: 1 })
-  let lienPreparer = $derived(reglage.mode === 'litres' ? `litres=${reglage.litres}` : `verres=${reglage.verres}`)
+  let lienPreparer = $derived((reglage.mode === 'litres' ? `litres=${reglage.litres}` : `verres=${reglage.verres}`) + (commande ? `&commande=${commande}` : ''))
   // Rubriques du livre : le service (verre, déco) près de la préparation, le reste (avis, origine, variante…) en dessous
   const SERVICE = ['Verre', 'Déco']
   let service = $derived((r?.infos ?? []).filter((i) => SERVICE.includes(i.nom)))
@@ -90,6 +91,7 @@
 {:else if !r}
   <Attente forme="liste" nombre={5} libelle="Lecture de la recette…" />
 {:else if r}
+  {#if commande}<BandeauCommande id={commande} classe="mb-6" />{/if}
   <article data-bloc class="grid gap-8 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] md:gap-12">
     <div class="min-w-0">
       <Vignette recette={vue === 'livre' && r.photo ? { ...r, illustration: null } : r} taille="lg" />

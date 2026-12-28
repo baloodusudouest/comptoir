@@ -12,7 +12,7 @@ from app import main
 from tests.conftest import MDP, fabriquer_client
 
 JETON = "jeton-commun-de-test"
-DEFAUTS = {"recherche_web": True, "nom_bar": "Bar de la maison", "adresse_invites": ""}
+DEFAUTS = {"recherche_web": True, "nom_bar": "Bar de la maison", "adresse_invites": "", "ouverture_auto": True}
 
 
 def connecter(c):

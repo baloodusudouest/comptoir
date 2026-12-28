@@ -9,7 +9,7 @@ from tests.conftest import MDP, fabriquer_client
 
 RACINE = Path(__file__).resolve().parent.parent
 CLE = "cle-anneau-de-test-1234567890"
-IDS = ["wikidata", "mistral", "images", "livres"]
+IDS = ["wikidata", "mistral", "images", "ha", "livres"]
 
 
 def connecter(client):

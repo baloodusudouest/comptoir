@@ -7,6 +7,7 @@
 #   bouteille : l'alcool de la bouteille
 #   etiquette : le mot peint dessus (0.18.0) ; court (10 signes au plus), en majuscules sans accent, jamais une marque.
 #               Essai du 28/12/2026 : 20 mots justes sur 20. Absent : étiquette vierge
+#   dessin    : ce qui est peint sous le mot (0.21.0) ; absent : pour une liqueur, ce qu'on pose sur la table (`voir`)
 #   couleur   : [ce que devient la boisson, force] ; la plus forte l'emporte, puis la plus grande quantité
 #   cremeux   : rend la boisson opaque et claire
 #   petillant : ajoute des bulles
@@ -66,12 +67,12 @@ decos:                       # le reste de la déco, tel quel
 ingredients:
   # ---- spiritueux
   rhum: {bouteille: "rum", etiquette: "RHUM", couleur: ["transparent pale gold", 25]}
-  rhum-blanc: {bouteille: "white rum", etiquette: "RHUM", couleur: null}
-  rhum-ambre: {bouteille: "golden rum", etiquette: "RHUM", couleur: ["transparent golden amber", 30]}
-  rhum-brun: {bouteille: "dark rum", etiquette: "RHUM", couleur: ["transparent dark amber", 34]}
+  rhum-blanc: {bouteille: "white rum", etiquette: "RHUM BLANC", couleur: null}
+  rhum-ambre: {bouteille: "golden rum", etiquette: "RHUM AMBRE", couleur: ["transparent golden amber", 30]}
+  rhum-brun: {bouteille: "dark rum", etiquette: "RHUM BRUN", couleur: ["transparent dark amber", 34]}
   rhum-agricole: {bouteille: "white rum", etiquette: "RHUM", couleur: null}
-  rhum-vieux: {bouteille: "aged amber rum", etiquette: "RHUM", couleur: ["transparent golden amber", 30]}
-  rhum-epice: {bouteille: "spiced amber rum", etiquette: "RHUM", couleur: ["transparent golden amber", 30]}
+  rhum-vieux: {bouteille: "aged amber rum", etiquette: "RHUM VIEUX", couleur: ["transparent golden amber", 30]}
+  rhum-epice: {bouteille: "spiced amber rum", etiquette: "RHUM EPICE", couleur: ["transparent golden amber", 30]}
   cachaca: {bouteille: "clear cachaca", etiquette: "CACHACA", couleur: null}
   gin: {bouteille: "gin", etiquette: "GIN"}
   sloe-gin: {bouteille: "deep red sloe gin", etiquette: "SLOE GIN", couleur: ["transparent ruby red", 60]}
@@ -91,16 +92,16 @@ ingredients:
   absinthe: {bouteille: "pale green absinthe", etiquette: "ABSINTHE", couleur: ["cloudy pale green", 38]}
   grappa: {bouteille: "clear grappa", etiquette: "GRAPPA"}
   # ---- liqueurs
-  triple-sec: {bouteille: "clear orange liqueur", etiquette: "TRIPLE SEC"}
-  grand-marnier: {bouteille: "amber orange liqueur", etiquette: "ORANGE", couleur: ["transparent golden amber", 26]}
-  curacao-bleu: {bouteille: "bright blue liqueur", etiquette: "CURACAO", couleur: ["bright blue", 76]}
+  triple-sec: {bouteille: "clear orange liqueur", etiquette: "TRIPLE SEC", dessin: "an orange"}
+  grand-marnier: {bouteille: "amber orange liqueur", etiquette: "ORANGE", dessin: "an orange", couleur: ["transparent golden amber", 26]}
+  curacao-bleu: {bouteille: "bright blue liqueur", etiquette: "CURACAO", dessin: "an orange", couleur: ["bright blue", 76]}
   amaretto: {bouteille: "amber almond liqueur", etiquette: "AMARETTO", couleur: ["transparent golden amber", 33], voir: "almonds"}
   liqueur-cafe: {bouteille: "dark coffee liqueur", etiquette: "CAFE", couleur: ["very dark brown", 82], voir: "roasted coffee beans"}
   creme-de-cassis: {bouteille: "dark blackcurrant liqueur", etiquette: "CASSIS", couleur: ["raspberry pink", 66], voir: "blackcurrants"}
   creme-de-mure: {bouteille: "dark blackberry liqueur", etiquette: "MURE", couleur: ["deep purple red", 66], voir: "blackberries"}
   creme-de-framboise: {bouteille: "red raspberry liqueur", etiquette: "FRAMBOISE", couleur: ["bright raspberry red", 64], voir: "raspberries"}
   creme-de-peche: {bouteille: "peach liqueur", etiquette: "PECHE", couleur: ["pale peach orange", 24], voir: "a peach"}
-  creme-de-violette: {bouteille: "violet liqueur", etiquette: "VIOLETTE", couleur: ["pale violet", 52]}
+  creme-de-violette: {bouteille: "violet liqueur", etiquette: "VIOLETTE", dessin: "violet flowers", couleur: ["pale violet", 52]}
   creme-de-cacao: {bouteille: "cocoa liqueur", etiquette: "CACAO", voir: "pieces of dark chocolate"}
   creme-de-cacao-brune: {bouteille: "brown cocoa liqueur", etiquette: "CACAO", couleur: ["chocolate brown", 58]}
   creme-de-menthe: {bouteille: "green mint liqueur", etiquette: "MENTHE", couleur: ["bright green", 74], voir: "fresh mint leaves"}
@@ -113,7 +114,7 @@ ingredients:
   galliano: {bouteille: "bright yellow liqueur", etiquette: "LIQUEUR", couleur: ["transparent golden yellow", 36]}
   drambuie: {bouteille: "amber honey liqueur", etiquette: "LIQUEUR", couleur: ["transparent golden amber", 30]}
   limoncello: {bouteille: "yellow lemon liqueur", etiquette: "LIMONCELLO", couleur: ["cloudy lemon yellow", 44], voir: "a lemon"}
-  liqueur-melon: {bouteille: "bright green melon liqueur", etiquette: "MELON", couleur: ["bright melon green", 74]}
+  liqueur-melon: {bouteille: "bright green melon liqueur", etiquette: "MELON", dessin: "a melon", couleur: ["bright melon green", 74]}
   liqueur-coco: {bouteille: "white coconut liqueur", etiquette: "COCO", voir: "half a coconut"}
   creme-irlandaise: {bouteille: "irish cream liqueur", etiquette: "WHISKY", cremeux: true, couleur: ["creamy light brown", 57]}
   pastis: {bouteille: "amber pastis", etiquette: "PASTIS", couleur: ["cloudy pale yellow", 42]}
@@ -123,7 +124,7 @@ ingredients:
   suze: {bouteille: "yellow bitter aperitif", etiquette: "GENTIANE", couleur: ["transparent golden yellow", 40]}
   amaro: {bouteille: "dark brown bitter liqueur", etiquette: "AMARO", couleur: ["transparent dark amber brown", 50]}
   strega: {bouteille: "yellow herbal liqueur", etiquette: "LIQUEUR", couleur: ["transparent golden yellow", 36]}
-  licor-43: {bouteille: "golden vanilla liqueur", etiquette: "VANILLE", couleur: ["transparent golden yellow", 32]}
+  licor-43: {bouteille: "golden vanilla liqueur", etiquette: "VANILLE", dessin: "a vanilla flower", couleur: ["transparent golden yellow", 32]}
   liqueur-banane: {bouteille: "yellow banana liqueur", etiquette: "BANANE", couleur: ["pale yellow", 34], voir: "a banana"}
   advocaat: {bouteille: "thick yellow egg liqueur", etiquette: "ADVOCAAT", cremeux: true, couleur: ["creamy yellow", 59]}
   liqueur-mandarine: {bouteille: "orange mandarin liqueur", etiquette: "MANDARINE", couleur: ["pale orange", 34], voir: "a mandarin"}
@@ -138,7 +139,7 @@ ingredients:
   liqueur-ananas: {bouteille: "pineapple liqueur", etiquette: "ANANAS", voir: "a pineapple"}
   liqueur-pamplemousse: {bouteille: "pink grapefruit liqueur", etiquette: "POMELO", couleur: ["pale pink", 40], voir: "a halved pink grapefruit"}
   liqueur-passion: {bouteille: "passion fruit liqueur", etiquette: "PASSION", couleur: ["golden orange", 44], voir: "a halved passion fruit"}
-  liqueur-rose: {bouteille: "pink rose liqueur", etiquette: "ROSE", couleur: ["pale pink", 40]}
+  liqueur-rose: {bouteille: "pink rose liqueur", etiquette: "ROSE", dessin: "a rose", couleur: ["pale pink", 40]}
   creme-de-fraise: {bouteille: "red strawberry liqueur", etiquette: "FRAISE", couleur: ["translucent strawberry red", 64], voir: "strawberries"}
   creme-de-myrtille: {bouteille: "dark blueberry liqueur", etiquette: "MYRTILLE", couleur: ["deep purple", 66], voir: "blueberries"}
   # ---- vins et bulles
@@ -227,9 +228,9 @@ ingredients:
   celeri: {voir: "celery stalks"}
   # Variantes qui ne changent que l'étiquette ; le reste vient de la famille
   genievre: {etiquette: "GENIEVRE"}
-  kirsch: {etiquette: "KIRSCH"}
-  poire-williams: {etiquette: "POIRE"}
-  mirabelle: {etiquette: "MIRABELLE"}
+  kirsch: {etiquette: "KIRSCH", dessin: "cherries"}
+  poire-williams: {etiquette: "POIRE", dessin: "a pear"}
+  mirabelle: {etiquette: "MIRABELLE", dessin: "yellow plums"}
   curacao: {etiquette: "CURACAO"}
   champagne: {etiquette: "CHAMPAGNE"}
   prosecco: {etiquette: "PROSECCO"}
@@ -238,21 +239,21 @@ ingredients:
   # Alcools surtout servis en petite quantité : ils arrivent en mignonnette (0.19.0)
   vermouth: {bouteille: "vermouth", etiquette: "VERMOUTH"}
   hydromel: {bouteille: "golden mead", etiquette: "HYDROMEL"}
-  liqueur-sureau: {bouteille: "pale elderflower liqueur", etiquette: "SUREAU"}
+  liqueur-sureau: {bouteille: "pale elderflower liqueur", etiquette: "SUREAU", dessin: "elderflowers"}
   falernum: {bouteille: "pale golden spiced syrup liqueur", etiquette: "FALERNUM"}
-  liqueur-gingembre: {bouteille: "golden ginger liqueur", etiquette: "GINGEMBRE"}
+  liqueur-gingembre: {bouteille: "golden ginger liqueur", etiquette: "GINGEMBRE", dessin: "a ginger root"}
   punsch: {bouteille: "golden punch liqueur", etiquette: "PUNSCH"}
   mastiha: {bouteille: "clear mastic liqueur", etiquette: "MASTIHA"}
   kummel: {bouteille: "clear caraway liqueur", etiquette: "KUMMEL"}
-  liqueur-vanille: {bouteille: "golden vanilla liqueur", etiquette: "VANILLE"}
+  liqueur-vanille: {bouteille: "golden vanilla liqueur", etiquette: "VANILLE", dessin: "a vanilla flower"}
   allspice-dram: {bouteille: "dark brown spiced liqueur", etiquette: "PIMENT"}
   liqueur-caramel: {bouteille: "amber caramel liqueur", etiquette: "CARAMEL"}
   liqueur-bergamote: {bouteille: "pale yellow bergamot liqueur", etiquette: "BERGAMOTE"}
-  liqueur-miel: {bouteille: "amber honey liqueur", etiquette: "MIEL"}
+  liqueur-miel: {bouteille: "amber honey liqueur", etiquette: "MIEL", dessin: "a honeycomb"}
   liqueur-whisky: {bouteille: "amber whisky liqueur", etiquette: "WHISKY"}
   liqueur-the: {bouteille: "amber tea liqueur", etiquette: "LIQUEUR"}
-  creme-de-citron: {bouteille: "yellow lemon liqueur", etiquette: "CITRON"}
-  creme-de-chataigne: {bouteille: "brown chestnut liqueur", etiquette: "CHATAIGNE"}
-  creme-de-prune: {bouteille: "dark plum liqueur", etiquette: "PRUNE"}
-  creme-de-figue: {bouteille: "dark fig liqueur", etiquette: "FIGUE"}
+  creme-de-citron: {bouteille: "yellow lemon liqueur", etiquette: "CITRON", dessin: "a lemon"}
+  creme-de-chataigne: {bouteille: "brown chestnut liqueur", etiquette: "CHATAIGNE", dessin: "chestnuts"}
+  creme-de-prune: {bouteille: "dark plum liqueur", etiquette: "PRUNE", dessin: "a plum"}
+  creme-de-figue: {bouteille: "dark fig liqueur", etiquette: "FIGUE", dessin: "a fig"}
   creme-de-noyaux: {bouteille: "red almond liqueur", etiquette: "NOYAUX"}

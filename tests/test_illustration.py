@@ -255,11 +255,11 @@ def test_base_d_une_version_precedente(tmp_path):
 # ---------------------------------------------------------------- étiquette (0.18.0)
 
 @pytest.mark.parametrize("ligne, mot", [
-    ("4 cl de rhum ambré", "RHUM"), ("4 cl de scotch", "WHISKY"), ("4 cl de Campari", "BITTER"), ("4 cl de kirsch", "KIRSCH"),
+    ("4 cl de rhum ambré", "RHUM AMBRE"), ("4 cl de rhum blanc", "RHUM BLANC"), ("4 cl de rhum brun", "RHUM BRUN"), ("4 cl de scotch", "WHISKY"), ("4 cl de Campari", "BITTER"), ("4 cl de kirsch", "KIRSCH"),
     ("4 cl de prosecco", "PROSECCO"), ("4 cl de crème de cassis", "CASSIS"), ("4 cl de Cointreau", "TRIPLE SEC")])
 def test_etiquette_du_bon_alcool(ligne, mot):
     c = demande("Essai", [ligne], verre="coupe").consigne
-    assert f'the single word "{mot}"' in c and "no letters" not in c and "blank label" not in c
+    assert f'"{mot}"' in c and "no letters" not in c and "blank label" not in c
 
 
 def test_etiquette_verre_haut_garde_la_formulation_sans_pied():
@@ -277,14 +277,23 @@ def test_etiquette_courte_en_majuscules_sans_accent_ni_marque():
 @pytest.mark.parametrize("lignes, grande, petites", [
     (["2 cl de crème de cassis", "10 cl de champagne"], "CHAMPAGNE", ["CASSIS"]),
     (["2 traits d'absinthe", "6 cl de cognac"], "COGNAC", ["ABSINTHE"]),                       # deux traits ne font pas 2 cl
-    (["3 cl de triple sec", "3 cl de rhum blanc"], "RHUM", ["TRIPLE SEC"]),                    # à égalité : le spiritueux
-    (["4 cl de rhum blanc", "2 cl de rhum brun", "2 cl de curaçao"], "RHUM", ["CURACAO"]),     # un seul RHUM
-    (["5 cl de vodka", "1 cl de gin", "2 cl de tequila", "2 cl de rhum blanc", "2 cl de triple sec"], "VODKA", ["TEQUILA", "RHUM", "TRIPLE SEC"]),
+    (["3 cl de triple sec", "3 cl de rhum blanc"], "RHUM BLANC", ["TRIPLE SEC"]),                    # à égalité : le spiritueux
+    (["4 cl de rhum blanc", "2 cl de rhum brun", "2 cl de curaçao"], "RHUM BLANC", ["RHUM BRUN", "CURACAO"]),     # les deux rhums se voient
+    (["4 cl de gin", "2 cl de triple sec", "1 cl de Cointreau"], "GIN", ["TRIPLE SEC"]),         # même nom : une seule bouteille
+    (["5 cl de vodka", "1 cl de gin", "2 cl de tequila", "2 cl de rhum blanc", "2 cl de triple sec"], "VODKA", ["TEQUILA", "RHUM BLANC", "TRIPLE SEC"]),
 ])
 def test_grande_bouteille_et_mignonnettes(lignes, grande, petites):
     c = demande("Essai", lignes, verre="coupe").consigne
     assert re.findall(r'"([A-Z ]+)"', c) == [grande, *petites]
     assert c.index("one large glass bottle") < c.index("tiny miniature") and "no letters" not in c
+
+
+def test_fruit_peint_sur_les_liqueurs_seulement():
+    c = demande("Essai", ["4 cl de vodka", "2 cl de crème de pêche", "2 cl de crème de cassis"], verre="highball").consigne
+    assert 'reads "PECHE" under a small painting of a peach' in c and 'reads "CASSIS" under a small painting of blackcurrants' in c
+    assert '"VODKA" in large bold black capital letters.' in c
+    assert '"AMARETTO" in large bold black capital letters under a small painting of almonds.' in demande("Essai", ["4 cl d'amaretto"]).consigne
+    assert "painting of" not in demande("Essai", ["4 cl de gin", "2 cl de vermouth sec"]).consigne.split("illustration", 1)[1]
 
 
 def test_mignonnettes_laissent_deux_elements_au_plus_sur_la_table():

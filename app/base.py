@@ -181,13 +181,15 @@ CREATE TABLE IF NOT EXISTS prix (            -- prix pour rire, modifiables dans
     famille TEXT NOT NULL,
     texte TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS prix_soiree (     -- prix tirés : fixes jusqu'à la fermeture, même si la liste change
+DROP TABLE IF EXISTS prix_soiree;           -- 0.20.0 à 0.26.0 : un prix par cocktail, le même pour tous
+CREATE TABLE IF NOT EXISTS tirage (          -- 0.27.0 : prix tirés par la caisse pour un ami et un cocktail
     soiree_id INTEGER NOT NULL REFERENCES soiree(id) ON DELETE CASCADE,
+    cle TEXT NOT NULL,                      -- téléphone et rang de sa commande, ou numéro donné par la tablette
     recette_id INTEGER NOT NULL,
     sorte TEXT NOT NULL,
-    rang INTEGER NOT NULL,                  -- 0 : affiché ; 1 : après « Changer de prix »
+    rang INTEGER NOT NULL,                  -- 0 : premier tirage ; 1 : « Rejouer »
     texte TEXT NOT NULL,
-    PRIMARY KEY (soiree_id, recette_id, sorte, rang)
+    PRIMARY KEY (soiree_id, cle, recette_id, sorte, rang)
 );
 CREATE TABLE IF NOT EXISTS commande (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

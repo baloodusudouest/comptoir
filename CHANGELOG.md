@@ -1,5 +1,19 @@
 # Journal des versions
 
+## 0.27.0 — 28 décembre 2026 (la caisse tire le prix)
+### Demande du propriétaire
+- Dire à l'invité pourquoi un cocktail est dans « Voyager sans bouger » et dans « Passer un bon moment ».
+- Ne plus montrer le prix sur les cartes : le tirer au sort une fois le cocktail choisi.
+### La caisse
+- Le prix apparaît quand l'invité choisit son cocktail : la caisse s'emballe deux secondes, puis le ticket sort. Deux amis qui prennent le même cocktail n'ont plus le même prix.
+- « Rejouer », une fois. Toujours pas ? Un coupon à détacher du ticket remplace le gage : envoyer une carte postale au bar.
+- Sur un téléphone, revenir en arrière ne donne pas un autre prix. Un appareil qui demande moins d'animations a son ticket tout de suite.
+### Carte des invités
+- Voyager sans bouger : « Destination : Cuba » sous chaque cocktail, et une carte d'embarquement sur le ticket (départ : canapé). Le lieu que le nom évoque passe avant celui où le cocktail a été créé ; le ticket dit lequel des deux.
+- Passer un bon moment : « Coup de cœur du bar » pour un favori, sinon le nombre d'étoiles donné par le livre.
+- Ces mentions suivent la carte quand elle est proposée dans une autre envie.
+- Jamais essayé sur la vraie installation.
+
 ## 0.26.0 — 28 décembre 2026 (prévenu à chaque commande)
 ### Demande du propriétaire
 - Recevoir une notification quand un invité commande, la retrouver dans À traiter, ouvrir le cocktail et appuyer sur Prêt.

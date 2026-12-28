@@ -114,7 +114,7 @@
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="min-w-0">
         <h2 class="text-intertitre font-semibold">Ce que voient les invités</h2>
-        <p class="text-secondaire text-muted-foreground">Essaie tout : aucune commande ne part. Les prix de la vraie soirée seront tirés à part.</p>
+        <p class="text-secondaire text-muted-foreground">Essaie tout : aucune commande ne part. Le prix est tiré au sort dès que tu choisis un cocktail.</p>
       </div>
       <div class="flex flex-wrap gap-2" role="group" aria-label="Appareil montré">
         <Button variant="outline" aria-pressed={ecran === 'telephone'} onclick={() => (ecran = 'telephone')}><Smartphone class="size-4" aria-hidden="true" /> Téléphone</Button>

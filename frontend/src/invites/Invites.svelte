@@ -7,18 +7,46 @@
 
   const jeton = location.pathname.split('/')[2] || ''
   const VERS_ACCUEIL_MS = 90000, APRES_COMMANDE_MS = 9000
+  const calme = matchMedia('(prefers-reduced-motion: reduce)')
 
   let ferme = $state(false)
   let coupe = $state(false)               // le serveur ne répond pas (Wi-Fi perdu)
   let etat = $state(null)
   let liste = $state(null)                // { envie, tour, cocktails, autres, pause }
   let route = $state({ envie: '', id: 0 })
-  let rang = $state({})                   // cocktail → 1 : prix changé (une seule fois)
+  let tires = $state({})                  // cocktail → { prix, leurres, rang } : rang 0 premier tirage, 1 rejoué, 2 coupon détaché
+  let ecran = $state('')                  // ce que montre la caisse pendant qu'elle s'emballe ; vide : elle a fini
+  let tirage = numeroNeuf()               // la tablette sert tout le monde : un numéro par ami
   let prenom = $state(lirePrenom())
   let erreur = $state('')
   let envoi = $state(false)
   let commande = $state(null)             // { id, titre, etat, prix }
   let titre = $state(null)
+
+  function numeroNeuf() { return Array.from(crypto.getRandomValues(new Uint8Array(10)), (o) => o.toString(16).padStart(2, '0')).join('') }
+  function oublierLesPrix() { tires = {}; tirage = numeroNeuf() }
+
+  // La caisse : elle s'affole sur des prix au hasard, ralentit, puis le ticket sort. Un cocktail déjà tiré garde son prix.
+  let tour = 0
+  async function encaisser(c, suivant = 0) {
+    const mien = ++tour
+    erreur = ''
+    ecran = 'La caisse réfléchit…'
+    try {
+      if (!tires[c.id]) tires[c.id] = { rang: 0, ...(await appel('prix', { recette: c.id, envie: c.envie, tirage })) }
+      const { leurres } = tires[c.id]
+      for (let n = 0; n < 17 && !calme.matches && leurres.length > 1; n++) {
+        if (mien !== tour) return
+        ecran = leurres[n % leurres.length]
+        await new Promise((r) => setTimeout(r, 55 + n * n * 0.8))
+      }
+      if (mien !== tour) return
+      tires[c.id].rang = suivant
+    } catch (e) { if (mien === tour) erreur = e.message }
+    if (mien === tour) ecran = ''
+    await tick()
+    titre?.focus({ preventScroll: true })
+  }
 
   function lirePrenom() { try { return localStorage.getItem('prenom') ?? '' } catch { return '' } }
 
@@ -54,10 +82,13 @@
     erreur = ''
     if (route.envie && liste?.envie !== route.envie) await lire(route.envie, 0)
     if (route.id && !liste?.cocktails.some((k) => k.id === route.id)) location.replace('#' + route.envie)   // un ticket gardé en favori
-    if (!route.envie) { liste = null; rang = {}; entrer() }
+    tour++
+    ecran = ''
+    if (!route.envie) { liste = null; if (tablette || etat?.apercu) oublierLesPrix(); entrer() }
     await tick()
     window.scrollTo(0, 0)
     titre?.focus({ preventScroll: true })
+    if (k && !tires[k.id]) encaisser(k)
   }
   async function lire(envie, tour) {
     liste = null
@@ -70,7 +101,7 @@
     envoi = true
     erreur = ''
     try {
-      const { id } = await appel('commandes', { recette: k.id, envie: k.envie, rang: rang[k.id] ?? 0, prenom })
+      const { id } = await appel('commandes', { recette: k.id, envie: k.envie, rang: tires[k.id].rang, tirage, prenom })
       if (!tablette && !etat.apercu) { try { localStorage.setItem('prenom', prenom) } catch { /* navigation privée */ } }
       commande = { id, titre: k.nom, prix, etat: 'attente' }
       if (tablette) prenom = ''
@@ -81,7 +112,7 @@
     } catch (e) { erreur = e.message }
     envoi = false
   }
-  function terminer() { commande = null; liste = null; rang = {}; entrer() }
+  function terminer() { commande = null; liste = null; oublierLesPrix(); entrer() }
 
   async function suivreCommande() {
     if (!commande?.id || tablette || !['attente', 'preparation'].includes(commande.etat) || document.visibilityState !== 'visible') return
@@ -92,7 +123,7 @@
   const tablette = $derived(!!etat?.tablette)
   const envie = $derived(etat?.envies.find((e) => e.id === route.envie))
   const k = $derived(route.id ? liste?.cocktails.find((x) => x.id === route.id) : null)
-  const prix = $derived(k ? (k.prix[rang[k.id] ?? 0] ?? k.prix[0]) : '')
+  const prix = $derived(k && tires[k.id] ? tires[k.id].prix[tires[k.id].rang] : '')
   const allure = $derived(ALLURE[(k ?? {}).envie ?? route.envie] ?? ALLURE.hasard)
   const SUITE = {
     attente: ['Le bar est prévenu', 'Installe-toi. Le prix se règle avant la première gorgée.'],
@@ -160,7 +191,7 @@
       <h1 tabindex="-1" bind:this={titre}>Ce soir, j'ai envie de…</h1>
       <p>Touche une envie, le bar propose ce qu'il sait faire ce soir.</p>
     </header>
-    <p class="monnaie">{@render caisse(40)}<span><strong>Ici, zéro euro : on paie en gages.</strong> Chanter une chanson avec ta pire voix, déboutonner un bouton… Le prix est sous chaque cocktail.</span></p>
+    <p class="monnaie">{@render caisse(40)}<span><strong>Ici, zéro euro : on paie en gages.</strong> Chanter une chanson avec ta pire voix, déboutonner un bouton… Choisis ton cocktail, la caisse tire ton prix.</span></p>
     {#if etat.envies.length}
       <div class="envies" class:peu={etat.envies.length < 7}>
         {#each etat.envies as e (e.id)}
@@ -198,7 +229,9 @@
               <span class="image">{@render tableau(c)}{#if c.coeur}<span class="coeur" title="Coup de cœur">{@render coeur(24)}<span class="lu">Coup de cœur</span></span>{/if}</span>
               <span class="legende">
                 <span class="nom">{c.nom}</span>
-                <span class="prix">{@render caisse(26, 5)}<span><span class="mot">Prix à payer</span>{c.prix[rang[c.id] ?? 0] ?? c.prix[0]}</span></span>
+                {#if c.destination}<span class="note">Destination : {c.destination.nom}</span>{/if}
+                {#if c.envie === 'moment' && c.coeur}<span class="note">Coup de cœur du bar</span>
+                {:else if c.etoiles}<span class="note">{c.etoiles} étoiles dans le livre</span>{/if}
                 {#if c.alcool != null}<span class="note">Environ {c.alcool} % d'alcool, avant la glace</span>{/if}
                 {#if c.avec_alcool}<span class="note">Attention, avec alcool</span>{/if}
               </span>
@@ -214,17 +247,46 @@
 {:else}
   <main class="caisse" style:background={allure.fond} style:color={allure.encre}>
     <div class="grande">{@render tableau(k)}</div>
+    {#if ecran || !tires[k.id]}
+      <div class="tirage">
+        <h1 tabindex="-1" bind:this={titre}>{k.nom}</h1>
+        {#if ecran}
+          <div class="machine">
+            <p class="cadran" aria-hidden="true">{ecran}</p>
+            <div class="touches" aria-hidden="true">{#each { length: 12 } as _}<i></i>{/each}</div>
+            <div class="fente"></div>
+          </div>
+          <p role="status">La caisse tire ton prix…</p>
+        {:else}
+          <p class="erreur" role="alert">{erreur || 'La caisse est coincée.'}</p>
+          <button class="plein" type="button" onclick={() => encaisser(k)}>Réessayer</button>
+        {/if}
+        <button class="bord" type="button" onclick={() => (location.hash = route.envie)}>Voir un autre cocktail</button>
+      </div>
+    {:else}
     <form onsubmit={(e) => { e.preventDefault(); accepter() }}>
-      <section class="ticket" aria-label="Ticket">
+      <section class="ticket" class:avec-coupon={tires[k.id].rang === 1} aria-label="Ticket">
         {#if etat.logo}<img class="logo-ticket" src={adresseLogo} alt={etat.nom_bar} />{/if}
         <p class="centre">{#if !etat.logo}<strong>{etat.nom_bar}</strong><br />{/if}Envie du soir : {k.envie_nom}</p>
         <hr />
         <h1 tabindex="-1" bind:this={titre}>1 {k.nom}</h1>
-        {#if k.coeur}<p class="avec-caisse">{@render coeur(18)}Coup de cœur de la maison</p>{/if}
+        {#if k.destination}
+          <!-- Voyager sans bouger : la carte d'embarquement -->
+          <dl class="vol" aria-label="Carte d'embarquement">
+            <div><dt>Départ</dt><dd>Canapé</dd></div>
+            {@render dessin('loin', '34', 4)}
+            <div><dt>Destination</dt><dd>{k.destination.nom}</dd></div>
+          </dl>
+          <p>{k.destination.ne ? "C'est là qu'il a été créé." : "C'est là que son nom t'emmène."}</p>
+        {/if}
+        {#if k.coeur}<p class="avec-caisse">{@render coeur(18)}Coup de cœur du bar</p>
+        {:else if k.etoiles}<p>{k.etoiles} étoiles dans le livre</p>{/if}
         {#if k.alcool != null}<p>Environ {k.alcool} % d'alcool, avant la glace</p>{/if}
         {#if k.avec_alcool}<p><strong>Attention, avec alcool</strong></p>{/if}
-        <p>{k.supplement}</p>
-        <p class="deux"><span>TVA, Taxe Vaisselle Ajoutée</span><span>1 merci</span></p>
+        {#if !k.destination}<!-- la carte d'embarquement prend leur place : le ticket tient sur la tablette -->
+          <p>{k.supplement}</p>
+          <p class="deux tva"><span>TVA, Taxe Vaisselle Ajoutée</span><span>1 merci</span></p>
+        {/if}
         <hr />
         <p class="deux"><span class="avec-caisse">{@render caisse(28)}Total à payer</span><span>0,00 €</span></p>
         <p>À la place des euros, tu dois&nbsp;:</p>
@@ -232,14 +294,21 @@
         <hr />
         <p class="centre">Allergie ou doute ? Demande avant.</p>
       </section>
+      {#if tires[k.id].rang === 1}
+        <section class="coupon" aria-label="Coupon à détacher">
+          <p><strong>Toujours pas ?</strong> Détache ce coupon : ton gage est annulé, tu envoies 1 carte postale au bar.</p>
+        </section>
+      {/if}
       <label><span>Ton prénom (si tu l'assumes)</span><input bind:value={prenom} maxlength="30" autocomplete="off" /></label>
       {#if erreur}<p class="erreur" role="alert">{erreur}</p>{/if}
       <button class="plein" type="submit" disabled={envoi}>{envoi ? 'On prévient le bar…' : "J'accepte le prix"}</button>
       <div class="gestes">
-        {#if k.prix.length > 1 && !rang[k.id]}<button class="bord" type="button" onclick={() => (rang = { ...rang, [k.id]: 1 })}>Changer de prix (1 fois)</button>{/if}
+        {#if tires[k.id].rang === 0 && tires[k.id].prix[1] !== tires[k.id].prix[0]}<button class="bord" type="button" onclick={() => encaisser(k, 1)}>Rejouer (1 fois)</button>
+        {:else if tires[k.id].rang !== 2}<button class="bord" type="button" onclick={() => { tires[k.id].rang = 2; titre?.focus({ preventScroll: true }) }}>Détacher le coupon</button>{/if}
         <button class="bord" type="button" onclick={() => (location.hash = route.envie)}>Voir un autre cocktail</button>
       </div>
     </form>
+    {/if}
   </main>
 {/if}
 
@@ -292,8 +361,6 @@
   .sans-image { display: grid; place-items: center; width: 100%; height: 100%; }
   .legende { display: grid; gap: 0.25rem; padding: 0.625rem 0.75rem 0.875rem; }
   .nom { font-family: var(--affiche); font-size: 1.75rem; line-height: 1; overflow-wrap: anywhere; }
-  .prix { display: flex; align-items: flex-start; gap: 0.5rem; margin-top: 0.125rem; font-weight: 700; font-size: 0.9375rem; line-height: 1.25; color: var(--rouge); }
-  .mot { display: block; font-size: 0.8125rem; color: #2b1712; }
   .avec-caisse { display: flex; align-items: center; gap: 0.5rem; }
   .note { font-size: 0.8125rem; line-height: 1.25; font-weight: 600; }
   .ailleurs { position: absolute; left: 0; top: 0; max-width: 100%; display: flex; align-items: center; gap: 0.5rem; padding: 0.375rem 0.625rem 0.375rem 0.5rem; font-size: 0.8125rem; font-weight: 700; line-height: 1.1; }
@@ -307,6 +374,25 @@
   .ticket h1 { font-family: inherit; font-weight: 700; font-size: 1.5rem; line-height: 1.15; }
   .ticket hr { width: 100%; border: 0; border-top: 2px dashed #161616; margin: 0.375rem 0; }
   .centre { text-align: center; }
+
+  /* la caisse qui s'emballe, puis le ticket qui en sort */
+  .tirage { display: grid; align-content: center; justify-items: center; gap: 1.25rem; padding: 2rem 1.25rem calc(2rem + env(safe-area-inset-bottom)); text-align: center; }
+  .tirage h1 { font-size: 3rem; }
+  .machine { width: min(100%, 24rem); padding: 1.125rem; background: var(--rouge); color: #fff; }
+  .cadran { display: grid; place-items: center; height: 6.5rem; padding: 0 0.875rem; overflow: hidden; background: #161616; color: #9be89b; font-family: 'Courier Prime', 'Courier New', monospace; font-weight: 700; font-size: 1.25rem; line-height: 1.2; }
+  .touches { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0.5rem; margin: 1rem 0; }
+  .touches i { height: 1.75rem; background: var(--creme); }
+  .fente { height: 0.625rem; background: #161616; }
+  .ticket { animation: sortir 0.8s steps(10) both; }
+  @keyframes sortir { from { clip-path: inset(0 0 100% 0); transform: translateY(1.5rem); } to { clip-path: inset(0 0 0 0); } }
+  .ticket.avec-coupon { mask: none; padding-bottom: 1rem; }
+  .coupon { background: #fff; color: #161616; border-top: 3px dashed #161616; padding: 0.75rem 1.25rem; margin-top: -0.875rem; font-family: 'Courier Prime', 'Courier New', monospace; line-height: 1.25; }
+  .vol { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin: 0; padding: 0.5rem 0.75rem; border: 2px solid #161616; }
+  .vol :global(svg) { flex: none; }
+  .vol div { min-width: 0; }
+  .vol div:last-child { text-align: right; }
+  .vol dt { font-size: 0.875rem; }
+  .vol dd { margin: 0; font-weight: 700; line-height: 1.15; overflow-wrap: anywhere; }
   .deux { display: flex; justify-content: space-between; gap: 0.75rem; }
   .deux span:last-child { flex: none; }
   .ticket .total { font-family: var(--affiche); font-size: 2.5rem; line-height: 1; text-wrap: balance; }
@@ -341,6 +427,9 @@
     .grande { height: 100dvh; position: sticky; top: 0; }
     .caisse form { align-content: center; gap: 0.625rem; padding: 0.875rem 2rem; }
     .ticket { margin-top: 0; padding-bottom: 1.5rem; }
+    .coupon { margin-top: -0.625rem; }
+    .avec-coupon .logo-ticket { height: 4rem; }
+    .avec-coupon .tva { display: none; }                /* le coupon prend sa place */
     .logo-ticket { height: 6.5rem; }
     .caisse .gestes { grid-auto-flow: column; grid-auto-columns: 1fr; }
     .caisse .bord { font-size: 0.9375rem; padding-inline: 0.5rem; }

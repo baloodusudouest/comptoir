@@ -120,6 +120,9 @@ familles:                    # familles de prix, dans l'ordre de Réglages ; « 
   - {id: credit, nom: Crédit}
   - {id: oleole, nom: Olé olé, envies: [hotes]}
 
+# 0.27.0 : le coupon à détacher du ticket, quand les deux tirages ne plaisent pas
+coupon: Envoyer 1 carte postale au bar
+
 prix:
   flatterie:
     - 3 compliments, dont 1 sincère

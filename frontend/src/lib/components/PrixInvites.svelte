@@ -49,7 +49,7 @@
 <section class="flex min-w-0 flex-col gap-4 rounded-2xl border bg-card p-5" aria-label="Carte des invités">
   <div>
     <h2 class="text-intertitre font-semibold">Carte des invités</h2>
-    <p class="mt-1 text-secondaire text-muted-foreground">Les prix sont tirés au sort à chaque soirée. Un changement vaut pour les cocktails qui n'ont pas encore de prix ce soir. Sans adresse écrite, le QR code reprend celle de la page ouverte.</p>
+    <p class="mt-1 text-secondaire text-muted-foreground">La caisse tire un prix au sort quand un invité choisit son cocktail. Un changement vaut dès le tirage suivant. Sans adresse écrite, le QR code reprend celle de la page ouverte.</p>
   </div>
   <form class="flex flex-wrap items-end gap-3" onsubmit={enregistrer}>
     <Champ label="Nom du bar sur le ticket" class="w-full sm:w-60"><input bind:value={nomBar} maxlength="40" class={INPUT} /></Champ>

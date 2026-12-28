@@ -72,9 +72,22 @@ def test_de_l_envie_au_verre(bar, navigateur, taille):
         assert page.evaluate("document.documentElement.scrollHeight <= window.innerHeight + 1")
     page.locator(".cocktails a").first.click()
     prix = page.locator(".total").inner_text()
-    page.get_by_role("button", name="Changer de prix").click()
+    page.get_by_role("button", name="Rejouer (1 fois)").click()
+    page.get_by_text("La caisse tire ton prix").wait_for()
+    _voir(page, f"caisse-{taille}")
+    page.get_by_label("Coupon à détacher").wait_for()
     assert page.locator(".total").inner_text() != prix
-    assert page.get_by_role("button", name="Changer de prix").count() == 0
+    assert page.get_by_role("button", name="Rejouer").count() == 0
+    page.wait_for_timeout(900)
+    sans_debordement(page)
+    _voir(page, f"coupon-{taille}")
+    if taille == "couchee":
+        assert page.evaluate("document.documentElement.scrollHeight <= window.innerHeight + 1")
+    if taille != "debout":                                                    # sinon il garde le deuxième prix
+        page.get_by_role("button", name="Détacher le coupon").click()
+        assert page.locator(".total").inner_text() == "Envoyer 1 carte postale au bar"
+        assert page.get_by_label("Coupon à détacher").count() == 0
+        _voir(page, f"detache-{taille}")
     prix = page.locator(".total").inner_text()
     sans_debordement(page)
     page.go_back()                                                            # le bouton retour ramène à la carte, pas dehors
@@ -209,6 +222,40 @@ def test_de_la_tuile_a_pret(bar, navigateur, taille):
     ami.get_by_text("Ton verre est prêt").wait_for(timeout=6000)
     _voir(ami, f"ami-{taille}")
     assert cocktail and erreurs == []
+
+
+@pytest.mark.parametrize("taille", TAILLES)
+def test_dire_pourquoi(bar, navigateur, taille):
+    """0.27.0 : destination et carte d'embarquement, coup de cœur ou étoiles."""
+    soiree = bar.post("/api/soiree", json={"ouverte": True}).json()
+    logo = (RACINE / "frontend" / "public" / "icone-180.png").read_bytes()
+    bar.post("/api/logo", content=logo)
+    page = navigateur.new_page(viewport=dict(zip(("width", "height"), TAILLES[taille])))
+    adresse = f"{bar.base_url}/invites/{soiree['tablette']}"
+    page.goto(f"{adresse}#loin")
+    page.get_by_text("Destination : Cuba").wait_for()
+    sans_debordement(page)
+    _voir(page, f"loin-{taille}")
+    page.locator(".cocktails a", has_text="Destination : Cuba").click()
+    page.get_by_label("Carte d'embarquement").get_by_text("Canapé").wait_for()
+    sans_debordement(page)
+    page.wait_for_timeout(900)
+    _voir(page, f"vol-{taille}")
+    if taille == "couchee":
+        assert page.evaluate("document.documentElement.scrollHeight <= window.innerHeight + 1")
+    for envie in ("loin", "hotes"):                                           # le plus haut des tickets : logo et coupon
+        page.goto(f"{adresse}#{envie}")
+        page.locator(".cocktails a").first.click()
+        page.get_by_role("button", name="Rejouer (1 fois)").click(timeout=8000)
+        page.get_by_label("Coupon à détacher").wait_for(timeout=8000)
+        page.wait_for_timeout(900)
+        sans_debordement(page)
+        if taille == "couchee":
+            assert page.evaluate("document.documentElement.scrollHeight <= window.innerHeight + 1"), envie
+    page.goto(f"{adresse}#moment")
+    page.get_by_text("étoiles dans le livre").first.wait_for()
+    _voir(page, f"moment-{taille}")
+    bar.delete("/api/logo")
 
 
 def _voir(page, nom):

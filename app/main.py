@@ -1917,19 +1917,34 @@ def _commandes_reglees(ids: list[int]) -> None:
     A_TRAITER.oublier()
 
 
+def _destinations() -> dict[int, dict]:
+    """0.27.0 : où emmène chaque cocktail de « Voyager sans bouger ». Le lieu que son nom évoque d'abord (c'est lui qui fait
+    voyager), sinon celui où il a été créé ; à égalité, le plus précis. Un lieu que Comptoir ne connaît plus ne compte pas."""
+    res: dict[int, tuple] = {}
+    for x in B().lire("SELECT recette_id, lieu, sorte FROM lieu_recette ORDER BY lieu"):
+        chemin = ETAT["lieux"].chemin(x["lieu"])
+        if chemin:
+            rang = (x["sorte"] == "evoque", len(chemin))
+            if x["recette_id"] not in res or rang > res[x["recette_id"]][0]:
+                nom = chemin[-1] if len(chemin) == 1 else f"{chemin[-1]}, {chemin[0]}"
+                res[x["recette_id"]] = rang, {"nom": nom, "ne": x["sorte"] == "cree_a"}
+    return {k: v for k, (_, v) in res.items()}
+
+
 def _cartes_invites() -> dict[int, dict]:
     """Les cocktails montrables : faisables avec le bar du moment, et sans question en suspens sur leur lecture."""
     lignes = _lignes_par_recette()
     faisables = set(calculer(_bar(), lignes)["faisables"])
     favoris = {f["recette_id"] for f in B().lire("SELECT recette_id FROM favori")}
-    lieux_n = {x["recette_id"]: x["n"] for x in B().lire("SELECT recette_id, COUNT(*) n FROM lieu_recette GROUP BY recette_id")}
+    destinations = _destinations()
     res = {}
     for r in B().lire(f"SELECT r.id, r.titre, r.note, r.illustration {ACTIVES} AND r.etat = 'valide'"):
         if r["id"] in faisables:
             fav = r["id"] in favoris
             res[r["id"]] = {"id": r["id"], "titre": r["titre"], "image": r["illustration"], "favori": fav,
+                            "note": r["note"] or 0, "destination": destinations.get(r["id"]),
                             **soiree.envies_de(ETAT["arbre"], {"titre": r["titre"], "favori": fav, "note": r["note"],
-                                                               "lieux": lieux_n.get(r["id"], 0)}, lignes.get(r["id"], []))}
+                                                               "lieux": int(r["id"] in destinations)}, lignes.get(r["id"], []))}
     # 0.24.0 : le même cocktail dans deux livres ne fait qu'une carte (le favori, puis celui qui a une image, puis le plus ancien)
     par_nom: dict[str, dict] = {}
     for c in sorted(res.values(), key=lambda c: (not c["favori"], not c["image"], c["id"])):
@@ -2016,7 +2031,6 @@ def invites_cocktails(jeton: str, request: Request, envie: str, tour: int = 0):
     cartes = _cartes_invites()
     pause = not tablette and S().pause(s, numero)
     choix = soiree.choisir(cartes, envie, tour, s["graine"], pause)
-    prix = S().prix_de(s, choix)
     memes = sum(envie in c["envies"] for c in cartes.values())
     sortie = []
     for rid, montree in choix:
@@ -2025,8 +2039,11 @@ def invites_cocktails(jeton: str, request: Request, envie: str, tour: int = 0):
                       else regles["supplement_hotes"] if montree == "hotes"
                       else regles["supplements"][rid % len(regles["supplements"])])
         sortie.append({"id": rid, "nom": c["titre"], "image": c["image"], "envie": montree, "envie_nom": regles["par_envie"][montree]["nom"],
-                       "ailleurs": montree != envie, "coeur": c["favori"], "prix": prix[(rid, montree)], "supplement": supplement,
+                       "ailleurs": montree != envie, "coeur": c["favori"], "supplement": supplement,
                        "alcool": c["titre_alcool"] if montree == "fort" else None,
+                       # 0.27.0 : pourquoi ce cocktail est dans cette envie
+                       "destination": c["destination"] if montree == "loin" else None,
+                       "etoiles": c["note"] if montree == "moment" and not c["favori"] else 0,
                        "avec_alcool": envie == "sobre" and not c["sans_alcool"]})
     return {"cocktails": sortie, "autres": memes > soiree.MEMES, "pause": pause}
 
@@ -2044,21 +2061,41 @@ def invites_logo(jeton: str, request: Request):
     return _logo_fichier()
 
 
-@app.post("/invites/{jeton}/commandes", status_code=201)
-def invites_commander(jeton: str, request: Request, corps: dict = Body(...)):
+def _demande(jeton: str, request: Request, corps: dict) -> tuple[dict, bool, str, dict, str]:
+    """Le début commun du tirage et de la commande : la soirée, la tablette ou non, le téléphone, le cocktail, l'envie."""
     s, tablette, numero = _invite(jeton, request)
     if s["id"] and not tablette and not numero:
         raise HTTPException(400, "Ton téléphone refuse les cookies : passe ta commande sur la tablette du bar.")
-    rid, envie, rang = corps.get("recette"), corps.get("envie"), corps.get("rang", 0)
-    if type(rid) is not int or type(rang) is not int:
+    rid, envie = corps.get("recette"), corps.get("envie")
+    if type(rid) is not int:
         raise HTTPException(400, "Commande illisible.")
     c = _cartes_invites().get(rid)
     if not c or envie not in c["envies"]:
         raise HTTPException(409, "Trop tard : le bar ne peut plus faire ce cocktail. Choisis-en un autre.")
+    return s, tablette, numero, c, envie
+
+
+@app.post("/invites/{jeton}/prix")
+def invites_prix(jeton: str, request: Request, corps: dict = Body(...)):
+    """0.27.0 : la caisse tire le prix quand le cocktail est choisi. `prix` : premier tirage, second, coupon."""
+    s, tablette, numero, c, envie = _demande(jeton, request, corps)
+    try:
+        prix, leurres = S().prix_de(s, S().cle(s, tablette, numero, corps.get("tirage")), c["id"], envie)
+    except soiree.Refus as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {"prix": prix, "leurres": leurres}
+
+
+@app.post("/invites/{jeton}/commandes", status_code=201)
+def invites_commander(jeton: str, request: Request, corps: dict = Body(...)):
+    s, tablette, numero, c, envie = _demande(jeton, request, corps)
+    rang = corps.get("rang", 0)
+    if type(rang) is not int:
+        raise HTTPException(400, "Commande illisible.")
     if not s["id"]:
         return {"id": 0}                                     # aperçu : le bar ne reçoit rien
     try:
-        id_ = S().commander(s, tablette, numero, c, envie, rang, corps.get("prenom"))
+        id_ = S().commander(s, tablette, numero, c, envie, rang, corps.get("prenom"), corps.get("tirage"))
     except soiree.Refus as exc:
         raise HTTPException(409, str(exc)) from exc
     A_TRAITER.oublier()

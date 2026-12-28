@@ -9,7 +9,7 @@ import pytest
 
 from app import annonces, main
 from tests.conftest import MDP, fabriquer_client
-from tests.test_soiree import carte, commander, invite
+from tests.test_soiree import carte, commander, invite, tirer
 from tools.carte_demo import remplir
 
 CLE = "cle-partagee-de-test-0123456789"
@@ -169,13 +169,15 @@ def test_un_sejour_de_l_arrivee_au_lendemain_du_depart(bar):
     lien, ferme = soiree_de(bar)
     assert ferme == "11 03h00"
     ami = invite()
-    prix = carte(ami, lien, "moment")["cocktails"][0]["prix"]
+    ami.get(f"/invites/{lien}/etat")
+    k = carte(ami, lien, "moment")["cocktails"][0]
+    prix = tirer(ami, lien, k)
     a(10, 23)
     ouvrir_ha(bar)
-    assert soiree_de(bar) == (lien, "11 03h00") and carte(ami, lien, "moment")["cocktails"][0]["prix"] == prix
+    assert soiree_de(bar) == (lien, "11 03h00") and tirer(ami, lien, k) == prix
     a(11, 0)                                                                    # nuit du séjour : repoussée d'un jour, prix gardés
     ouvrir_ha(bar)
-    assert soiree_de(bar) == (lien, "12 03h00") and carte(ami, lien, "moment")["cocktails"][0]["prix"] == prix
+    assert soiree_de(bar) == (lien, "12 03h00") and tirer(ami, lien, k) == prix
     graine = main.S().ouverte()["graine"]
     a(11, 11)                                                                   # nouveau jour : tirages refaits, même lien
     ouvrir_ha(bar)

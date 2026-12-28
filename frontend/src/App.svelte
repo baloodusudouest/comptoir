@@ -17,6 +17,7 @@
   import { api } from '$lib/api.js'
   import { NOM_APPLI, ICONE_APPLI, ECRAN_PRINCIPAL } from '$lib/config.js'
   import { etat, recharger } from '$lib/donnees.svelte.js'
+  import { soiree, suivreSoiree, preparerSon } from '$lib/soiree.svelte.js'
   import { presence } from '$lib/visite.svelte.js'
   import Rail from '$lib/components/Rail.svelte'
   import Changelog from '$lib/components/Changelog.svelte'
@@ -97,7 +98,12 @@
     connecte = false
   }
 
-  const entrees = $derived(onglets.map((o) => (o.page === 'a-traiter' && compteur > 0 ? { ...o, compteur } : o)))
+  const entrees = $derived(onglets.map((o) => {
+    if (o.page === 'a-traiter' && compteur > 0) return { ...o, compteur }
+    if (o.page === 'au-bar' && soiree.attente > 0) return { ...o, compteur: soiree.attente }      // 0.20.0 : commandes des invités
+    return o
+  }))
+  $effect(() => { if (connecte) return suivreSoiree() })
 
   // Toute relecture des données (un geste dans un écran) remet le nombre à jour ; et une fois par minute (l'import et le
   // travail de nuit peuvent poser des questions sans qu'on touche à rien)
@@ -109,7 +115,7 @@
   })
 </script>
 
-<svelte:window onhashchange={changerDePage} oncomptoir-deconnecte={() => (connecte = false)} />
+<svelte:window onpointerdown={preparerSon} onhashchange={changerDePage} oncomptoir-deconnecte={() => (connecte = false)} />
 <svelte:document onvisibilitychange={() => connecte && presence()} />
 
 {#if connecte === false}

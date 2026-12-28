@@ -2,7 +2,7 @@
 
 Sert aux tests d'écran et aux captures. Rien n'est demandé à Internet : Wikidata, Mistral, le moteur d'images du PC et
 l'Anneau (sauvegardes) sont simulés.
-Usage : python -m tools.demo [port]   (mot de passe : demo-demo-demo)
+Usage : python -m tools.demo [port] [--invites]   (mot de passe : demo-demo-demo)
 """
 from __future__ import annotations
 
@@ -107,12 +107,18 @@ def preparer(data: Path) -> None:
         main.ETAT["travail"].tout_faire()
 
 
-def lancer(port: int = 8192, data: Path | None = None):
+def lancer(port: int = 8192, data: Path | None = None, invites: bool = False):
     data = data or Path(tempfile.mkdtemp(prefix="comptoir-demo-"))
     preparer(data)
+    if invites:                                # une carte plus longue, avec des images, pour la carte des invités
+        from fastapi.testclient import TestClient
+        from tools.carte_demo import remplir
+        configurer(data)
+        with TestClient(main.app):
+            remplir(images=True)
     configurer(data)
     uvicorn.run(main.app, host="127.0.0.1", port=port, log_level="warning")
 
 
 if __name__ == "__main__":
-    lancer(int(sys.argv[1]) if len(sys.argv) > 1 else 8192)
+    lancer(int(sys.argv[1]) if len(sys.argv) > 1 else 8192, invites="--invites" in sys.argv)

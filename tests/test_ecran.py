@@ -272,11 +272,11 @@ def test_a_traiter_ouvert_sur_une_tuile(navigateur, adresse, taille):
 
 @pytest.mark.parametrize("taille", TAILLES)
 def test_reglages_par_blocs_et_restaurer(navigateur, adresse, taille):
-    """Réglages (0.11.0) : Le bar, Restaurer, Journal, État, version et déconnexion ; la restauration se compare sans s'appliquer."""
+    """Réglages (0.11.0) : Le bar, Carte des invités, Restaurer, Journal, État, version et déconnexion ; la restauration se compare sans s'appliquer."""
     page, erreurs = ouvrir(navigateur, adresse, taille, "reglages")
     page.get_by_role("heading", name="Réglages", level=1).wait_for()
     titres = page.get_by_role("heading", level=2).all_inner_texts()
-    assert titres[:3] == ["Le bar", "Restaurer les réglages", "Journal"] and "État" in titres
+    assert titres[:4] == ["Le bar", "Carte des invités", "Restaurer les réglages", "Journal"] and "État" in titres
     assert page.get_by_role("switch").count() == 0                              # la recherche d'origine est sous la fiche Wikidata
     page.get_by_role("button", name="Voir les sauvegardes").click()
     choix = page.get_by_label("Sauvegarde du")
@@ -302,7 +302,7 @@ def test_equivalence_ajoutee_puis_retiree_au_journal(navigateur, adresse, taille
     page.get_by_role("heading", name="Le bar", level=2).wait_for()
     page.get_by_label("Premier ingrédient").fill("Sirop de sucre")
     page.get_by_label("Second ingrédient").fill("Sirop d'agave")
-    page.get_by_role("button", name="Ajouter").click()
+    page.get_by_role("button", name="Ajouter", exact=True).click()
     page.get_by_text("Équivalence ajoutée", exact=False).first.wait_for()
     page.get_by_text("Équivalence ajoutée : ", exact=False).nth(1).wait_for()   # la ligne du Journal
     retirer_equivalence(page, taille)

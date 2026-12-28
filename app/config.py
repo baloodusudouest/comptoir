@@ -17,7 +17,9 @@ APPLI = "comptoir"
 # Réglages d'usage (contrat de sauvegarde 1) : valeur par défaut (son type fixe celui du réglage), et l'ancienne
 # variable de la stack, lue une seule fois, au premier démarrage, pour reprendre la valeur ; ensuite seul l'écran
 # Réglages fait foi.
-REGLAGES = {"recherche_web": True}       # origine des cocktails dans Wikidata (lecture seule)
+REGLAGES = {"recherche_web": True,       # origine des cocktails dans Wikidata (lecture seule)
+            "nom_bar": "Bar de la maison",   # 0.20.0 : en haut du ticket des invités
+            "adresse_invites": ""}       # 0.20.0 : adresse mise dans le QR code ; vide : celle de la page ouverte
 REPRISES = {"recherche_web": "COMPTOIR_RECHERCHE_WEB"}
 # Réglages secrets (charte § 3.9) : aucun. La clé de Mistral vit dans la stack (COMPTOIR_MISTRAL_CLE), celle des
 # images du PC aussi (COMPTOIR_IMAGES_CLE), jamais dans reglages.json ni dans

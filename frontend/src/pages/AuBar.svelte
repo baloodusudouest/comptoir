@@ -12,6 +12,7 @@
   import Repliable from '$lib/components/Repliable.svelte'
   import Attente from '$lib/components/Attente.svelte'
   import Zeste from '$lib/components/Zeste.svelte'
+  import Soiree from '$lib/components/Soiree.svelte'
   import CarteCocktail from '$lib/components/CarteCocktail.svelte'
 
   let recherche = $state('')
@@ -60,6 +61,8 @@
     </label>
   </div>
 </header>
+
+{#if etat.recettes.length}<Soiree />{/if}
 
 <div class="mb-8 flex flex-wrap gap-2" role="group" aria-label="Filtres">
   <!-- Filtres à bascule : règle commune du bouton (socle 0.17.9) ; choisi = fond plein prune, pas choisi = pourtour et texte prune -->

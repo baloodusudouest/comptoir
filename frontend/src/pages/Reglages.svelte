@@ -1,5 +1,5 @@
 <script>
-  // « Réglages » (0.11.0), par blocs dans l'ordre commun : « Le bar » (les équivalences d'ingrédients), Restaurer les
+  // « Réglages » (0.11.0), par blocs dans l'ordre commun : « Le bar » (les équivalences d'ingrédients), « Carte des invités » (0.20.0), Restaurer les
   // réglages, le Journal commun, les lignes d'état (Données), puis la version et la déconnexion.
   // La recherche d'origine dans Wikidata est sous la fiche du service dans Connexion (`reglages_lien`) ; les livres EPUB
   // importés (importer, exporter, supprimer, corbeille) sont aussi dans Connexion, sur la fiche « Livres ».
@@ -14,6 +14,7 @@
   import Repliable from '$lib/components/Repliable.svelte'
   import BoutonMaintenu from '$lib/components/BoutonMaintenu.svelte'
   import Attente from '$lib/components/Attente.svelte'
+  import PrixInvites from '$lib/components/PrixInvites.svelte'
   import Vide from '$lib/components/Vide.svelte'
 
   let { session, deconnecter, onversion = () => {} } = $props()
@@ -143,6 +144,8 @@
     {#if messageBar}<p class="text-secondaire" role="status">{messageBar}</p>{/if}
     {#if erreurBar}<p class="text-secondaire text-destructive" role="alert">{erreurBar}</p>{/if}
   </section>
+
+  <PrixInvites onchange={() => journal?.lire()} />
 
   <section class="flex min-w-0 flex-col gap-4 rounded-2xl border bg-card p-5" aria-label="Restaurer les réglages">
     <div>

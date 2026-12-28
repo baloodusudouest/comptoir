@@ -1,6 +1,6 @@
 """Comptoir : les cocktails de la maison, depuis des livres EPUB.
 
-Routes publiques : /health, /api/session, /api/connexion. /externe/sauvegarde s'ouvre au seul jeton commun
+Routes publiques : /health, /api/session, /api/connexion, /invites/<jeton> (le jeton d'une soirée ouverte). /externe/sauvegarde s'ouvre au seul jeton commun
 (MAISON_JETON) pour l'Anneau. Tout le reste demande la session.
 Comptoir n'écrit chez aucun service extérieur : il lit Wikidata (origine) et, sur un clic, envoie le texte
 d'une recette à Mistral. Tout ce qu'il écrit reste dans son dossier de données.
@@ -13,6 +13,7 @@ ANNEAU_CLE (jamais à MAISON_JETON), voir la section « fiches Connexion ».
 (reprise sans perte, ligne par ligne), /api/etat (dossier de données essayé au démarrage puis chaque heure, tuile « À traiter »
 si l'écriture est refusée), /api/changelog, même origine exigée sur toute écriture, les livres EPUB en fiche « source » de
 Connexion, la recherche d'origine en réglage de la fiche Wikidata. Anciennes routes /api/sources et /api/journal retirées.
+0.20.0 : la carte des invités (soiree.py) sur /invites/<jeton>, SANS session : elle n'ouvre que la carte, les images fabriquées et la commande.
 0.14.0 : illustration d'un cocktail fabriquée par le PC, sur un clic (illustration.py : ce qu'on demande ; images_pc.py : l'appel).
 """
 from __future__ import annotations
@@ -22,6 +23,7 @@ import hashlib
 import json
 import logging
 import re
+import secrets
 import sqlite3
 import threading
 import urllib.error
@@ -33,7 +35,7 @@ import httpx
 from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 
-from . import __version__, epub, illustration, journal as historique, maison, mistral
+from . import __version__, epub, illustration, journal as historique, maison, mistral, soiree
 from .auth import COMMUN, DUREE, Sessions, en_https
 from .base import Base, instant_precis, maintenant
 from .calcul import Bar, calculer, manquants
@@ -110,6 +112,8 @@ async def surveiller_donnees(dormir=asyncio.sleep, tours: int | None = None) -> 
         try:
             async with maison.TACHES.tour_async(TACHE_DONNEES):
                 await asyncio.to_thread(verifier_donnees)
+                if "soirees" in ETAT:                          # 0.20.0 : les prénoms d'une soirée ne restent pas plus de trente jours
+                    await asyncio.to_thread(ETAT["soirees"].purger)
         except Exception as exc:                                  # noqa: BLE001 — la boucle ne meurt pas
             log.warning("essai d'écriture du dossier de données raté (%s)", maison.message_erreur(exc))
         fait += 1
@@ -146,6 +150,9 @@ async def cycle(app: FastAPI):
                                   MoteurPC(cfg.images_url, cfg.images_url_secours, cfg.images_cle, ETAT.get("client_images")),
                                   _noter, maintenant, _demande_illustration)
     ETAT["images"].reprendre()                # 0.17.0 : la file laissée par l'arrêt précédent
+    ETAT["soirees"] = soiree.Soirees(base)
+    ETAT["soirees"].amorcer()
+    ETAT["soirees"].purger()
     if cfg.travail_auto:
         travail.demarrer()
     maison.TACHES.declarer(TACHE_IMPORT, type="demande")
@@ -227,9 +234,16 @@ async def garde(request: Request, appel):
                 _origine_permise(request)
             except HTTPException as exc:
                 return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
+    elif chemin.startswith("/invites/") and request.method not in ("GET", "HEAD", "OPTIONS"):
+        try:
+            _origine_permise(request)
+        except HTTPException as exc:
+            return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
     reponse = await appel(request)
-    if chemin.startswith("/api/") and "Cache-Control" not in reponse.headers:
+    if chemin.startswith(("/api/", "/invites/")) and "Cache-Control" not in reponse.headers:
         reponse.headers["Cache-Control"] = "no-store"
+    if chemin.startswith("/invites/"):
+        reponse.headers["Referrer-Policy"] = "no-referrer"        # le jeton de l'adresse ne part chez personne
     return reponse
 
 
@@ -1745,7 +1759,9 @@ async def oublier_a_traiter(request: Request, appel):
 # Réglages internes de l'appli : les changer ou les restaurer est permis comme tout réglage (charte § 8). Un seul aujourd'hui,
 # « recherche_web », qui se règle sur la fiche Wikidata de Connexion (c'est un réglage de ce lien : sa clé ne change pas).
 
-NOMS_REGLAGES = {"recherche_web": "Recherche d'origine dans Wikidata"}
+NOMS_REGLAGES = {"recherche_web": "Recherche d'origine dans Wikidata", "nom_bar": "Nom du bar sur le ticket",
+                 "adresse_invites": "Adresse des invités"}
+ADRESSE_INVITES = re.compile(r"^https?://[A-Za-z0-9.\-\[\]:]+$")
 JOUR = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
@@ -1760,8 +1776,23 @@ def lire_reglages():
     return {"reglages": R().vue(), "noms": NOMS_REGLAGES}
 
 
+def _reglages_propres(corps):
+    """0.20.0 : les deux réglages de texte, nettoyés et vérifiés avant d'être gardés."""
+    if not isinstance(corps, dict):
+        return corps
+    corps = dict(corps)
+    if isinstance(corps.get("nom_bar"), str):
+        corps["nom_bar"] = " ".join(corps["nom_bar"].split())[:40] or REGLAGES["nom_bar"]
+    if isinstance(corps.get("adresse_invites"), str):
+        corps["adresse_invites"] = corps["adresse_invites"].strip().rstrip("/")
+        if corps["adresse_invites"] and not ADRESSE_INVITES.match(corps["adresse_invites"]):
+            raise HTTPException(400, "Adresse des invités : http:// ou https://, puis le nom ou les chiffres, et le port. Rien après.")
+    return corps
+
+
 @app.put("/api/reglages")
 def changer_reglages(corps=Body(...)):
+    corps = _reglages_propres(corps)
     if not isinstance(corps, dict) or not corps:
         raise HTTPException(400, "Rien à changer.")
     inconnus = [k for k in corps if k not in REGLAGES]
@@ -1853,6 +1884,203 @@ def restaurer_reglages(corps: dict = Body(...)):
     return {"le": le, "appliques": appliques, "ignores": ignores, "reglages": R().vue()}
 
 
+# ================================================================ la carte des invités (0.20.0, voir soiree.py)
+# Côté bar : /api/soiree…, avec la session, comme tout le reste. Côté invités : /invites/<jeton>…, sans session ; chaque route
+# vérifie le jeton elle-même et ne rend que : envies, noms de cocktails faisables, images fabriquées, prix, sa propre commande.
+
+COOKIE_INVITE = "comptoir_invite"        # numéro au hasard : « ta commande », rien d'autre
+NUMERO_INVITE = re.compile(r"^[A-Za-z0-9_-]{16,32}$")
+
+
+def S() -> soiree.Soirees:
+    return ETAT["soirees"]
+
+
+def _cartes_invites() -> dict[int, dict]:
+    """Les cocktails montrables : faisables avec le bar du moment, et sans question en suspens sur leur lecture."""
+    lignes = _lignes_par_recette()
+    faisables = set(calculer(_bar(), lignes)["faisables"])
+    favoris = {f["recette_id"] for f in B().lire("SELECT recette_id FROM favori")}
+    lieux_n = {x["recette_id"]: x["n"] for x in B().lire("SELECT recette_id, COUNT(*) n FROM lieu_recette GROUP BY recette_id")}
+    res = {}
+    for r in B().lire(f"SELECT r.id, r.titre, r.note, r.illustration {ACTIVES} AND r.etat = 'valide'"):
+        if r["id"] in faisables:
+            fav = r["id"] in favoris
+            res[r["id"]] = {"id": r["id"], "titre": r["titre"], "image": r["illustration"], "favori": fav,
+                            **soiree.envies_de(ETAT["arbre"], {"titre": r["titre"], "favori": fav, "note": r["note"],
+                                                               "lieux": lieux_n.get(r["id"], 0)}, lignes.get(r["id"], []))}
+    return res
+
+
+def _invite(jeton: str, request: Request) -> tuple[dict, bool, str]:
+    entree = S().entrer(jeton)
+    if not entree:
+        raise HTTPException(404, "Le bar est fermé.")
+    numero = request.cookies.get(COOKIE_INVITE, "")
+    return *entree, numero if NUMERO_INVITE.match(numero) else ""
+
+
+def _commande_vue(c: dict | None) -> dict | None:
+    return c and {"id": c["id"], "titre": c["titre"], "etat": c["etat"], "prix": c["prix"]}
+
+
+@app.get("/invites/{jeton}/etat")
+def invites_etat(jeton: str, request: Request):
+    s, tablette, numero = _invite(jeton, request)
+    presentes = {e for c in _cartes_invites().values() for e in c["envies"]}
+    r = JSONResponse({"nom_bar": R().get("nom_bar"), "tablette": tablette,
+                      "envies": [{k: e[k] for k in ("id", "nom", "reponse")} for e in soiree.regles()["envies"] if e["id"] in presentes],
+                      "commande": _commande_vue(S().en_cours(s, numero))})
+    if not tablette and not numero:
+        r.set_cookie(COOKIE_INVITE, secrets.token_urlsafe(16), max_age=soiree.DUREE_S, path="/invites", httponly=True,
+                     samesite="strict", secure=en_https(request))
+    return r
+
+
+@app.get("/invites/{jeton}/cocktails")
+def invites_cocktails(jeton: str, request: Request, envie: str, tour: int = 0):
+    s, tablette, numero = _invite(jeton, request)
+    regles = soiree.regles()
+    if envie not in regles["par_envie"] or not 0 <= tour < 10000:
+        raise HTTPException(400, "Envie inconnue.")
+    cartes = _cartes_invites()
+    pause = not tablette and S().pause(s, numero)
+    choix = soiree.choisir(cartes, envie, tour, s["graine"], pause)
+    prix = S().prix_de(s, choix)
+    memes = sum(envie in c["envies"] for c in cartes.values())
+    sortie = []
+    for rid, montree in choix:
+        c = cartes[rid]
+        supplement = (regles["supplement_fort"] if montree == "fort" or pause and not c["sans_alcool"]
+                      else regles["supplement_hotes"] if montree == "hotes"
+                      else regles["supplements"][rid % len(regles["supplements"])])
+        sortie.append({"id": rid, "nom": c["titre"], "image": c["image"], "envie": montree, "envie_nom": regles["par_envie"][montree]["nom"],
+                       "ailleurs": montree != envie, "prix": prix[(rid, montree)], "supplement": supplement,
+                       "alcool": c["titre_alcool"] if montree == "fort" else None,
+                       "avec_alcool": envie == "sobre" and not c["sans_alcool"]})
+    return {"cocktails": sortie, "autres": memes > soiree.MEMES, "pause": pause}
+
+
+@app.get("/invites/{jeton}/image/{nom}")
+def invites_image(jeton: str, nom: str, request: Request):
+    """Les images fabriquées seulement : une photo du livre ne sort jamais par ce lien."""
+    _invite(jeton, request)
+    return fichier_illustration(nom)
+
+
+@app.post("/invites/{jeton}/commandes", status_code=201)
+def invites_commander(jeton: str, request: Request, corps: dict = Body(...)):
+    s, tablette, numero = _invite(jeton, request)
+    if not tablette and not numero:
+        raise HTTPException(400, "Ton téléphone refuse les cookies : passe ta commande sur la tablette du bar.")
+    rid, envie, rang = corps.get("recette"), corps.get("envie"), corps.get("rang", 0)
+    if type(rid) is not int or type(rang) is not int:
+        raise HTTPException(400, "Commande illisible.")
+    c = _cartes_invites().get(rid)
+    if not c or envie not in c["envies"]:
+        raise HTTPException(409, "Trop tard : le bar ne peut plus faire ce cocktail. Choisis-en un autre.")
+    try:
+        id_ = S().commander(s, tablette, numero, c, envie, rang, corps.get("prenom"))
+    except soiree.Refus as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {"id": id_}
+
+
+@app.get("/invites/{jeton}/commandes/{id_}")
+def invites_suivre(jeton: str, id_: int, request: Request):
+    s, _, numero = _invite(jeton, request)
+    c = S().suivre(s, numero, id_)
+    if not c:
+        raise HTTPException(404, "Commande introuvable.")
+    return _commande_vue(c)
+
+
+@app.get("/invites/{jeton}")
+def invites_page(jeton: str):
+    """La même page pour tous les jetons : c'est /etat qui dit si le bar est ouvert."""
+    page = ETAT["cfg"].static / "invites.html"
+    if not page.is_file():
+        return JSONResponse({"detail": "Interface non compilée."}, status_code=404)
+    return FileResponse(page, headers={"Cache-Control": "no-cache"})
+
+
+def _soiree_vue() -> dict:
+    s = S().ouverte()
+    if not s:
+        return {"ouverte": False, "commandes": [], "attente": 0}
+    commandes = S().commandes(s)
+    adresse = R().get("adresse_invites")                     # revérifiée : une restauration peut remettre une vieille valeur
+    return {"ouverte": True, "jeton": s["jeton"], "tablette": S().tablette(), "ouverte_le": s["ouverte_le"],
+            "ferme_le": s["ouverte_le"] + soiree.DUREE_S, "attente": sum(c["etat"] == "attente" for c in commandes),
+            "commandes": commandes, "adresse": adresse if ADRESSE_INVITES.match(adresse) else ""}
+
+
+@app.get("/api/soiree")
+def voir_soiree():
+    return _soiree_vue()
+
+
+@app.post("/api/soiree")
+def changer_soiree(corps: dict = Body(...)):
+    avant = S().ouverte()
+    if corps.get("ouverte") is True:
+        S().ouvrir()
+        if not avant:
+            _noter("soiree", "Soirée ouverte : la carte des invités est accessible.")
+    elif corps.get("ouverte") is False:
+        S().fermer()
+        if avant:
+            _noter("soiree", "Soirée fermée : le lien des invités ne marche plus.")
+    else:
+        raise HTTPException(400, "Ouvrir ou fermer ?")
+    return _soiree_vue()
+
+
+@app.post("/api/soiree/tablette")
+def nouvelle_tablette():
+    S().tablette(nouveau=True)
+    _noter("soiree", "Lien de la tablette remplacé : l'ancien ne marche plus.")
+    return _soiree_vue()
+
+
+@app.post("/api/soiree/commandes/{id_}")
+def changer_commande(id_: int, corps: dict = Body(...)):
+    try:
+        S().changer(id_, str(corps.get("etat")))
+    except soiree.Refus as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return _soiree_vue()
+
+
+@app.get("/api/prix")
+def lire_prix():
+    return S().prix()
+
+
+@app.post("/api/prix")
+def ajouter_prix(corps: dict = Body(...)):
+    try:
+        S().ajouter_prix(str(corps.get("famille")), corps.get("texte"))
+    except soiree.Refus as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return S().prix()
+
+
+@app.post("/api/prix/remettre")
+def remettre_prix():
+    S().remettre_prix()
+    _noter("soiree", "Prix pour rire remis comme à la livraison.")
+    return S().prix()
+
+
+@app.delete("/api/prix/{id_}")
+def retirer_prix(id_: int):
+    p = S().retirer_prix(id_)
+    if p:
+        _noter("soiree", f"Prix pour rire retiré : « {p['texte']} ».")
+    return S().prix()
+
+
 # ================================================================ journal commun (routes)
 # AVANT la route qui sert l'interface (adresse fourre-tout), APRÈS la garde.
 historique.monter(app, lambda r: "sessions" in ETAT and ETAT["sessions"].connecte(r.cookies), exiger_ecriture)
@@ -1860,7 +2088,7 @@ historique.monter(app, lambda r: "sessions" in ETAT and ETAT["sessions"].connect
 
 # ================================================================ interface
 
-PREFIXES_MACHINE = ("api", "ha", "externe")   # socle 0.12.5 : adresses lues par des programmes, jamais la page d'accueil
+PREFIXES_MACHINE = ("api", "ha", "externe", "invites")   # socle 0.12.5 : adresses lues par des programmes, jamais la page d'accueil
 
 
 @app.get("/{chemin:path}")

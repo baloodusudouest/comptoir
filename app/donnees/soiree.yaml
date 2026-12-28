@@ -1,0 +1,169 @@
+# La carte des invités (0.20.0) : envies, degrés d'alcool, prix pour rire. Des règles, sans IA.
+# Les envies sont fixes ; les prix ci-dessous ne servent qu'au premier démarrage, puis se modifient dans Réglages.
+
+envies:                      # dans l'ordre de l'écran ; « autres: false » : jamais proposée comme carte d'ailleurs
+  - {id: moment, nom: Passer un bon moment, reponse: "Le meilleur choix, et de loin."}
+  - {id: doux, nom: Démarrer en douceur, reponse: "On trempe d'abord un orteil."}
+  - {id: fort, nom: Me bourrer la gueule, reponse: "Noté. Le bar connaît la route, toi tu ne la prends plus ce soir."}
+  - {id: sobre, nom: Rester sobre et magnifique, reponse: "Tu seras le seul à te souvenir de tout. Profites-en."}
+  - {id: hotes, nom: Me taper les hôtes, reponse: "Les hôtes sont flattés. Ils proposent de commencer par un verre."}
+  - {id: loin, nom: Voyager sans bouger, reponse: "Embarquement immédiat, porte canapé."}
+  - {id: dessert, nom: Un dessert qui se boit, reponse: "La cuillère est en option."}
+  - {id: hasard, nom: Surprends-moi, reponse: "Le bar a choisi. Pas d'échange, pas de regret.", autres: false}
+
+seuils:
+  doux_grammes: 12           # alcool pur d'un verre, au plus
+  fort_pourcent: 20          # titre estimé du mélange, avant la glace, au moins
+  note_moment: 4             # étoiles données par le livre, au moins
+
+# « Me taper les hôtes » : le nom du cocktail contient un de ces mots (sans accents, mot entier ; « * » : début de mot)
+mots_hotes: [sex, sexy, sexe, kiss*, lover*, love, loving, amour*, amant*, baiser*, bisou*, passion*, sheets, orgasm*, desir*,
+  desire*, plaisir*, pleasure*, nu, nue, naked, nude, naughty, coquin*, coeur*, heart*, breast*, bosom, screaming, seduct*, seduction,
+  flirt*, honeymoon, "lune de miel", venus, aphrodi*, eros, erotic*, erotique*, libertin*, caresse*, calin*, hanky, panky, maiden*,
+  maitresse*, mistress*, bed, lit, lips, levres, lingerie, corset*, bikini*, monogam*, adulter*, tentation*, temptation*,
+  "corps a corps", bride, fiance*, mariage, wedding, playboy*, pornstar*, porn*, slippery, nipple*, dirty, french connection, affair*]
+
+# « Un dessert qui se boit » : un de ces ingrédients (une famille vaut pour ses variantes)
+dessert: [creme, lait, oeuf, jaune-oeuf, cafe, lait-coco, creme-de-cacao, creme-irlandaise, liqueur-cafe, liqueur-vanille,
+  liqueur-caramel, liqueur-noisette, liqueur-noix, liqueur-banane, advocaat, sirop-caramel, vodka-vanille, amaretto, licor-43]
+
+# Degrés moyens, en % : l'ingrédient, sinon sa famille, sinon sa catégorie. Une estimation pour ranger et prévenir, rien de plus.
+degres:
+  spiritueux: 40
+  absinthe: 60
+  sloe-gin: 26
+  liqueurs: 22
+  triple-sec: 40
+  curacao-bleu: 25
+  curacao: 30
+  amaretto: 25
+  liqueur-cafe: 20
+  creme-de-cassis: 16
+  creme-de-mure: 16
+  creme-de-framboise: 16
+  creme-de-peche: 18
+  chartreuse-verte: 55
+  chartreuse-jaune: 43
+  benedictine: 40
+  drambuie: 40
+  galliano: 42
+  strega: 40
+  falernum: 11
+  limoncello: 28
+  liqueur-sureau: 20
+  creme-irlandaise: 17
+  liqueur-cerise: 24
+  marasquin: 32
+  pastis: 42
+  campari: 25
+  aperol: 11
+  suze: 20
+  amaro: 30
+  licor-43: 31
+  southern-comfort: 35
+  kummel: 38
+  liqueur-mandarine: 38
+  liqueur-poire: 30
+  allspice-dram: 22
+  liqueur-miel: 35
+  advocaat: 17
+  creme-de-noyaux: 30
+  vins: 12
+  vermouth: 16
+  lillet: 17
+  porto: 20
+  xeres: 17
+  madere: 19
+  marsala: 18
+  biere: 5
+  cidre: 4
+  sake: 15
+  amers: 44
+
+centilitres:                 # volume d'une unité du livre (les mêmes que dans l'écran de préparation)
+  {cl: 1, shot: 3, cuillère à soupe: 1.5, cuillère à café: 0.5, cuillère de bar: 0.5, cuillère: 0.5, trait: 0.1, goutte: 0.005, pinte: 50, tasse: 25}
+pieces:                      # volume d'une pièce, quand le livre écrit « 1 citron vert » ou « 1 blanc d'œuf »
+  {citron-vert: 3, citron: 4.5, orange: 8, pamplemousse: 15, fruit-passion: 2, blanc-oeuf: 3, jaune-oeuf: 1.5, oeuf: 4.5, cafe: 3}
+sans_volume: [epices, garnitures]     # catégories qui ne comptent pas dans le volume (menthe, sucre, zeste…) quand la ligne n'est pas en centilitres
+
+supplements:                 # une ligne du ticket, tirée au sort avec le cocktail
+  - "Glaçon qui flotte bien : 1 clin d'œil"
+  - "Paille imaginaire : 1 sourire"
+  - "Zeste : offert, fais semblant d'être ému"
+  - "Verre propre : en supplément, déjà inclus"
+  - "Sourire du barman : 1 merci"
+  - "Ambiance : comprise"
+  - "Droit de regard sur la bouteille : 1 soupir"
+  - "Service en chaussettes : offert"
+supplement_fort: "1 grand verre d'eau : obligatoire"
+supplement_hotes: "Tout le monde a le droit de dire non, hôtes compris"
+
+familles:                    # familles de prix, dans l'ordre de Réglages ; « envies » : où elles servent (vide : partout ailleurs)
+  - {id: flatterie, nom: Flatterie}
+  - {id: gage, nom: Petit gage}
+  - {id: main, nom: Coup de main}
+  - {id: confidence, nom: Confidence}
+  - {id: credit, nom: Crédit}
+  - {id: oleole, nom: Olé olé, envies: [hotes]}
+
+prix:
+  flatterie:
+    - 3 compliments, dont 1 sincère
+    - 1 révérence devant tout le monde
+    - Dire du bien de la playlist
+    - 1 avis cinq étoiles, déclamé
+    - Admirer le jardin 2 minutes
+    - Demander la recette avec émotion
+    - Applaudir le barman, debout
+    - 1 toast à la gloire du canapé
+  gage:
+    - 30 secondes de salsa
+    - 1 chanson, refrain compris
+    - Imiter un animal, on devine
+    - Parler avec un accent 5 minutes
+    - Vouvoyer tout le monde
+    - Porter le chapeau du bar
+    - Commander le prochain verre en mime
+    - 1 pas de danse, inventé et baptisé
+  main:
+    - Mettre la table
+    - Éplucher 3 patates
+    - Aller chercher les glaçons
+    - Rapporter les verres de la terrasse
+    - Choisir la prochaine musique
+    - Faire la vaisselle, vaut 3 verres
+    - Remplir la carafe d'eau
+    - Servir l'apéro 10 minutes
+  confidence:
+    - Ton pire souvenir de camping
+    - Ta première idole
+    - Le plat que tu rates toujours
+    - Ta chanson honteuse
+    - Un surnom d'enfance
+    - Ta dernière recherche avouable
+    - Ton talent parfaitement inutile
+    - 1 anecdote de vacances ratées
+  credit:
+    - Payable en 3 fois sans rire
+    - Contre 1 invitation chez toi
+    - 1 carte postale des vacances
+    - 1 pot de confiture maison
+    - Reconnaissance éternelle, à 2 %
+    - 1 plante, à arroser pendant les vacances
+  oleole:
+    - 1 slow très collé avec l'hôte de ton choix
+    - 1 bisou dans le cou, l'hôte choisit le côté
+    - Ta pire phrase de drague, les yeux dans les yeux
+    - 1 compliment sur des fesses présentes, argumenté
+    - Commander le prochain verre avec ta voix de téléphone rose
+    - 1 massage des épaules, 2 minutes chrono
+    - Tomber 1 vêtement, les chaussettes comptent
+    - Souffler un fantasme avouable à l'oreille d'un hôte
+    - 20 secondes de déhanché, sans musique
+    - Manger une cerise en soutenant le regard d'un hôte
+    - Mimer ta position préférée avec 2 verres vides
+    - Ouvrir 1 bouton, le tien
+    - 1 petite annonce coquine sur toi, lue à voix haute
+    - 1 effeuillage complet, de la veste seulement
+    - 1 coup de torchon sur les fesses, donné ou reçu
+    - Répondre « oui, chef » d'une voix grave jusqu'au prochain verre

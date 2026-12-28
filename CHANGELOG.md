@@ -1,5 +1,24 @@
 # Journal des versions
 
+## 0.20.0 — 28 décembre 2026 (la carte des invités)
+### Demande du propriétaire
+- Une carte pour les amis : ils touchent une envie, voient des cocktails faisables, paient d'un prix pour rire, et le bar reçoit la commande.
+### Invités (tablette du bar, ou téléphone par QR code)
+- « Ce soir, j'ai envie de… » : huit envies. Une envie dont aucun cocktail n'est faisable n'est pas montrée.
+- Huit cocktails : six de l'envie, deux d'ailleurs avec le pictogramme de leur envie. « Autres idées » montre la suite.
+- Seulement ce que le bar peut faire maintenant ; jamais une recette encore « à vérifier ». Image fabriquée par le PC, sinon le pictogramme de l'envie ; les photos et les textes des livres ne sortent pas.
+- Le prix est tiré au sort, fixe pendant la soirée, et se change une fois. « Me taper les hôtes » a ses propres prix, olé olé.
+- « Me bourrer la gueule » : les plus forts d'abord, avec le titre estimé et un verre d'eau au ticket. Après trois commandes d'un même téléphone, une pause est conseillée et une carte sans alcool est proposée.
+- Le téléphone suit sa commande. La tablette revient toute seule à l'accueil.
+### Bar
+- Au bar › Soirée : ouvrir, fermer, QR codes, commandes (Préparer, Servi, Annuler). Une pastille et un petit son préviennent, sur tous les écrans.
+- Réglages › Carte des invités : prix à ajouter ou retirer, nom du bar sur le ticket, adresse mise dans le QR code.
+### Serveur
+- Lien `/invites/<jeton>`, sans mot de passe : il n'ouvre que la carte, les images et la commande. Un test vérifie que toutes les autres routes le refusent. Le lien des amis meurt avec la soirée (12 heures au plus) ; celui de la tablette reste valable et se remplace.
+- Une commande à la fois par téléphone, vingt en attente au plus. Soirées et prénoms effacés au bout de trente jours.
+- Règles dans `donnees/soiree.yaml` (envies, mots, degrés moyens, prix livrés). Les titres d'alcool sont des estimations. Aucune variable de stack nouvelle.
+- Jamais essayé sur la vraie installation : la carte avec de vrais livres, un téléphone sur le Wi-Fi de la maison, la tablette, le son.
+
 ## 0.19.0 — 28 décembre 2026 (une grande bouteille et des mignonnettes)
 ### Demande du propriétaire
 - Quand un cocktail a plusieurs alcools : une grande bouteille pour le principal, des mignonnettes à côté pour les autres, chacune avec son nom.

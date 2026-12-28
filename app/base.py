@@ -164,6 +164,43 @@ CREATE TABLE IF NOT EXISTS cache_web (
     contenu TEXT NOT NULL,
     le TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS soiree (          -- 0.20.0 : la carte des invités (voir soiree.py) ; effacée au bout de trente jours
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    jeton TEXT NOT NULL,                    -- lien des amis (QR code), mort avec la soirée
+    graine TEXT NOT NULL,                   -- tirages au sort de la soirée
+    ouverte_le REAL NOT NULL,
+    fermee_le REAL
+);
+CREATE TABLE IF NOT EXISTS soiree_info (     -- jeton de la tablette du bar, prix livrés déjà entrés
+    cle TEXT PRIMARY KEY,
+    valeur TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS prix (            -- prix pour rire, modifiables dans Réglages
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    famille TEXT NOT NULL,
+    texte TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS prix_soiree (     -- prix tirés : fixes jusqu'à la fermeture, même si la liste change
+    soiree_id INTEGER NOT NULL REFERENCES soiree(id) ON DELETE CASCADE,
+    recette_id INTEGER NOT NULL,
+    sorte TEXT NOT NULL,
+    rang INTEGER NOT NULL,                  -- 0 : affiché ; 1 : après « Changer de prix »
+    texte TEXT NOT NULL,
+    PRIMARY KEY (soiree_id, recette_id, sorte, rang)
+);
+CREATE TABLE IF NOT EXISTS commande (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    soiree_id INTEGER NOT NULL REFERENCES soiree(id) ON DELETE CASCADE,
+    recette_id INTEGER NOT NULL,
+    titre TEXT NOT NULL,
+    envie TEXT NOT NULL,
+    prix TEXT NOT NULL,
+    prenom TEXT NOT NULL DEFAULT '',
+    appareil TEXT NOT NULL DEFAULT '',      -- numéro au hasard d'un téléphone ; vide : la tablette du bar
+    le REAL NOT NULL,
+    etat TEXT NOT NULL DEFAULT 'attente'    -- attente, preparation, servie, annulee
+);
+CREATE INDEX IF NOT EXISTS commande_soiree ON commande(soiree_id);
 CREATE INDEX IF NOT EXISTS recette_livre ON recette(livre_id);
 CREATE INDEX IF NOT EXISTS ligne_recette ON ligne(recette_id);
 CREATE INDEX IF NOT EXISTS conseil_livre ON conseil(livre_id);

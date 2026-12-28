@@ -1,0 +1,342 @@
+"""La carte des invités (0.20.0) : une soirée ouverte, une envie, huit cocktails faisables, un prix pour rire, une commande au bar.
+
+Deux liens, sans mot de passe, qui n'ouvrent QUE la carte et la commande (routes /invites/… de main.py) :
+  soirée   : dans le QR code des amis ; il meurt à la fermeture de la soirée, ou au bout de 12 heures ;
+  tablette : posée au bar ; il reste valable d'une soirée à l'autre, et se remplace d'un clic. Hors soirée, il dit « fermé ».
+Rien ici ne sort le texte d'un livre : un nom, une image fabriquée par le PC, un prix.
+"""
+from __future__ import annotations
+
+import hashlib
+import random
+import re
+import secrets
+import time
+from functools import lru_cache
+from pathlib import Path
+
+import yaml
+
+from .base import Base
+from .ingredients import Arbre, normaliser
+
+FICHIER = Path(__file__).parent / "donnees" / "soiree.yaml"
+DUREE_S = 12 * 3600
+GARDE_S = 30 * 86400            # une soirée et ses prénoms s'effacent au bout de trente jours
+MEMES, AILLEURS = 6, 2          # huit cartes : six de l'envie, deux d'ailleurs
+EN_COURS_MAX = 20               # commandes pas encore servies, tous appareils confondus
+PAR_SOIREE_MAX = 200
+PRENOM_MAX, PRIX_MAX, PRIX_NOMBRE_MAX = 30, 90, 200
+PAUSE_APRES = 3                 # commandes d'un même téléphone avant de proposer un verre d'eau et du sans alcool
+DENSITE_ALCOOL = 7.89           # grammes d'alcool pur dans un centilitre
+OUVERTES = ("attente", "preparation")
+ETATS = (*OUVERTES, "servie", "annulee")
+
+
+class Refus(Exception):
+    """Ce qui ne se peut pas, en une phrase pour l'écran."""
+
+
+@lru_cache(maxsize=1)
+def regles() -> dict:
+    r = yaml.safe_load(FICHIER.read_text(encoding="utf-8"))
+    r["mots"] = re.compile(r"\b(?:" + "|".join(re.escape(normaliser(m.rstrip("*"))) + ("[a-z]*" if m.endswith("*") else "")
+                                             for m in map(str, r["mots_hotes"])) + r")\b")
+    r["par_envie"] = {e["id"]: e for e in r["envies"]}
+    r["speciales"] = {e: f["id"] for f in r["familles"] for e in f.get("envies", [])}
+    return r
+
+
+# ================================================================ alcool estimé
+
+def degre(arbre: Arbre, ingredient: str | None) -> float | None:
+    """0 : sans alcool ; None : ingrédient inconnu, on ne sait pas."""
+    n = arbre.noeuds.get(ingredient or "")
+    if n is None:
+        return None
+    if n.sans_alcool:
+        return 0.0
+    table = regles()["degres"]
+    while n:
+        if n.id in table:
+            return float(table[n.id])
+        n = arbre.noeuds.get(n.parent) if n.parent else None
+    return None
+
+
+def alcool(arbre: Arbre, lignes: list[dict]) -> tuple[float | None, int | None]:
+    """(grammes d'alcool pur, titre en %) d'un verre, avant la glace. None : une quantité ou un ingrédient manque pour le dire."""
+    r = regles()
+    grammes, volume = 0.0, 0.0
+    for l in lignes:
+        if l["facultatif"]:
+            continue
+        d = degre(arbre, l["ingredient"])
+        if d is None:
+            return None, None
+        n = arbre.noeuds[l["ingredient"]]
+        q, unite = l["quantite"], l["unite"]
+        cl = None
+        if q is not None:
+            if unite in r["centilitres"]:
+                cl = q * r["centilitres"][unite]
+            elif not unite:
+                piece = r["pieces"].get(n.id) or r["pieces"].get(n.parent or "")
+                cl = q * piece if piece else None
+        if cl is None:
+            if d:
+                return None, None                 # de l'alcool sans quantité : rien d'honnête à annoncer
+            if n.categorie not in r["sans_volume"]:
+                volume = float("nan")             # « compléter avec du soda » : les grammes restent justes, pas le titre
+            continue
+        grammes += cl * d / 100 * DENSITE_ALCOOL
+        volume += cl
+    titre = round(grammes / DENSITE_ALCOOL / volume * 100) if volume == volume and volume > 0 else None
+    return round(grammes, 1), titre
+
+
+# ================================================================ quelle envie pour quel cocktail
+
+def sobre(arbre: Arbre, lignes: list[dict]) -> bool:
+    """Plus strict que le filtre « Sans alcool » : la garniture compte aussi, et un ingrédient inconnu ne passe jamais."""
+    return bool(lignes) and all(degre(arbre, l["ingredient"]) == 0 for l in lignes)
+
+
+def envies_de(arbre: Arbre, recette: dict, lignes: list[dict]) -> dict:
+    """recette : titre, favori, note, lieux (nombre). Rend {"envies": {…}, "titre_alcool", "sans_alcool"}."""
+    r, s = regles(), regles()["seuils"]
+    grammes, titre = alcool(arbre, lignes)
+    sans = sobre(arbre, lignes)
+    sortes = {"hasard"}
+    if recette["favori"] or (recette["note"] or 0) >= s["note_moment"]:
+        sortes.add("moment")
+    if sans:
+        sortes.add("sobre")
+    if not sans and grammes is not None and 0 < grammes <= s["doux_grammes"]:
+        sortes.add("doux")
+    if titre is not None and titre >= s["fort_pourcent"]:
+        sortes.add("fort")
+    if r["mots"].search(normaliser(recette["titre"])):
+        sortes.add("hotes")
+    if recette["lieux"]:
+        sortes.add("loin")
+    voulus = set(r["dessert"])
+    for l in lignes:
+        n = arbre.noeuds.get(l["ingredient"] or "")
+        if n and not l["facultatif"] and (n.id in voulus or n.parent in voulus):
+            sortes.add("dessert")
+    return {"envies": sortes, "titre_alcool": titre, "sans_alcool": sans}
+
+
+def _hasard(*graine) -> random.Random:
+    """Le même tirage pour la même graine, d'un redémarrage à l'autre."""
+    return random.Random(hashlib.sha256("|".join(map(str, graine)).encode()).digest())
+
+
+def choisir(cartes: dict[int, dict], envie: str, tour: int, graine: str, pause: bool = False) -> list[tuple[int, str]]:
+    """Les huit cartes d'un écran : [(recette, envie montrée)]. `cartes` : recette → {envies, titre_alcool, favori, image}.
+    `tour` : « Autres idées » avance d'une page, et revient au début quand tout a été vu."""
+    r = regles()
+    ordre = sorted(i for i, c in cartes.items() if envie in c["envies"])
+    _hasard(graine, envie).shuffle(ordre)
+    if envie == "fort":
+        ordre.sort(key=lambda i: -(cartes[i]["titre_alcool"] or 0))
+    elif envie == "moment":
+        ordre.sort(key=lambda i: (not cartes[i]["favori"], not cartes[i]["image"]))
+    else:
+        ordre.sort(key=lambda i: not cartes[i]["image"])          # les cocktails peints d'abord : la carte est plus belle
+    if not ordre:
+        return []
+    pages = -(-len(ordre) // MEMES)
+    debut = tour % pages * MEMES
+    memes = ordre[debut:debut + MEMES]
+    # Deux cartes d'ailleurs : deux envies différentes, jamais un cocktail qui aurait aussi sa place ici
+    alea = _hasard(graine, envie, "ailleurs", tour)
+    reste = [i for i, c in cartes.items() if i not in memes and (envie == "hasard" or envie not in c["envies"])]
+    autres = [e["id"] for e in r["envies"] if e.get("autres", True) and e["id"] != envie]
+    alea.shuffle(autres)
+    if pause and "sobre" in autres:
+        autres.remove("sobre")
+        autres.insert(0, "sobre")
+    ailleurs: list[tuple[int, str]] = []
+    for autre in autres:
+        if len(ailleurs) == AILLEURS:
+            break
+        possibles = sorted(i for i in reste if autre in cartes[i]["envies"] and i not in {x for x, _ in ailleurs})
+        if possibles:
+            peints = [i for i in possibles if cartes[i]["image"]]
+            ailleurs.append((alea.choice(peints or possibles), autre))
+    return [(i, envie) for i in memes] + ailleurs
+
+
+# ================================================================ soirées, prix, commandes
+
+class Soirees:
+    def __init__(self, base: Base, horloge=time.time):
+        self.base, self.maintenant = base, horloge
+
+    # ------------------------------------------------------------ prix modifiables
+    def amorcer(self) -> None:
+        """Premier démarrage : les prix livrés entrent une seule fois ; une liste vidée exprès reste vide."""
+        if self.base.un("SELECT 1 x FROM soiree_info WHERE cle = 'prix_livres'"):
+            return
+        self.remettre_prix()
+
+    def remettre_prix(self) -> None:
+        with self.base.transaction() as cnx:
+            cnx.execute("DELETE FROM prix")
+            cnx.executemany("INSERT INTO prix (famille, texte) VALUES (?, ?)",
+                            [(f, t) for f, textes in regles()["prix"].items() for t in textes])
+            cnx.execute("INSERT OR REPLACE INTO soiree_info (cle, valeur) VALUES ('prix_livres', '1')")
+
+    def prix(self) -> list[dict]:
+        par = {}
+        for p in self.base.lire("SELECT id, famille, texte FROM prix ORDER BY id"):
+            par.setdefault(p["famille"], []).append({"id": p["id"], "texte": p["texte"]})
+        return [{"id": f["id"], "nom": f["nom"], "envies": [regles()["par_envie"][e]["nom"] for e in f.get("envies", [])],
+                 "prix": par.get(f["id"], [])} for f in regles()["familles"]]
+
+    def ajouter_prix(self, famille: str, texte) -> None:
+        texte = _propre(texte, PRIX_MAX + 1)
+        if famille not in {f["id"] for f in regles()["familles"]}:
+            raise Refus("Famille de prix inconnue.")
+        if not texte:
+            raise Refus("Écris un prix.")
+        if len(texte) > PRIX_MAX:
+            raise Refus(f"{PRIX_MAX} signes au plus : le ticket n'est pas large.")
+        if self.base.un("SELECT 1 x FROM prix WHERE famille = ? AND texte = ?", famille, texte):
+            raise Refus("Ce prix est déjà dans la liste.")
+        if self.base.un("SELECT COUNT(*) n FROM prix")["n"] >= PRIX_NOMBRE_MAX:
+            raise Refus("La liste est pleine : retires-en un d'abord.")
+        self.base.ecrire("INSERT INTO prix (famille, texte) VALUES (?, ?)", famille, texte)
+
+    def retirer_prix(self, id_: int) -> dict | None:
+        p = self.base.un("SELECT famille, texte FROM prix WHERE id = ?", id_)
+        self.base.ecrire("DELETE FROM prix WHERE id = ?", id_)
+        return p
+
+    # ------------------------------------------------------------ ouvrir, fermer, liens
+    def ouverte(self) -> dict | None:
+        s = self.base.un("SELECT * FROM soiree WHERE fermee_le IS NULL ORDER BY id DESC LIMIT 1")
+        if s and self.maintenant() - s["ouverte_le"] >= DUREE_S:
+            self.fermer()                                    # oubliée ouverte : elle se ferme seule
+            return None
+        return s
+
+    def ouvrir(self) -> dict:
+        self.purger()
+        with self.base.transaction():                        # deux clics en même temps : une seule soirée
+            deja = self.ouverte()
+            if deja:
+                return deja
+            self.base.ecrire("INSERT INTO soiree (jeton, graine, ouverte_le) VALUES (?, ?, ?)",
+                             secrets.token_urlsafe(16), secrets.token_hex(8), self.maintenant())
+        return self.ouverte()
+
+    def fermer(self) -> None:
+        with self.base.transaction() as cnx:
+            cnx.execute("UPDATE commande SET etat = 'annulee' WHERE etat IN ('attente', 'preparation') "
+                        "AND soiree_id IN (SELECT id FROM soiree WHERE fermee_le IS NULL)")
+            cnx.execute("UPDATE soiree SET fermee_le = ? WHERE fermee_le IS NULL", (self.maintenant(),))
+
+    def purger(self) -> None:
+        self.base.ecrire("DELETE FROM soiree WHERE ouverte_le < ?", self.maintenant() - GARDE_S)
+
+    def tablette(self, nouveau: bool = False) -> str:
+        with self.base.transaction():
+            j = self.base.un("SELECT valeur FROM soiree_info WHERE cle = 'tablette'")
+            if j and not nouveau:
+                return j["valeur"]
+            jeton = secrets.token_urlsafe(16)
+            self.base.ecrire("INSERT OR REPLACE INTO soiree_info (cle, valeur) VALUES ('tablette', ?)", jeton)
+            return jeton
+
+    def entrer(self, jeton: str) -> tuple[dict, bool] | None:
+        """(soirée, est-ce la tablette) ; None : lien inconnu, ou bar fermé (la réponse ne dit pas lequel des deux)."""
+        s = self.ouverte()
+        if not s:
+            return None
+        j = (jeton or "").encode()
+        if secrets.compare_digest(j, s["jeton"].encode()):
+            return s, False
+        t = self.base.un("SELECT valeur FROM soiree_info WHERE cle = 'tablette'")
+        if t and secrets.compare_digest(j, t["valeur"].encode()):
+            return s, True
+        return None
+
+    # ------------------------------------------------------------ prix d'un cocktail, fixe pendant la soirée
+    def prix_de(self, soiree: dict, recettes: list[tuple[int, str]]) -> dict[tuple[int, str], list[str]]:
+        """Deux prix par carte : celui affiché, et celui de « Changer de prix ». Tirés une fois, gardés jusqu'à la fermeture ;
+        les prix les moins sortis passent d'abord, pour que huit cartes ne se répètent pas."""
+        r = regles()
+        res = {}
+        with self.base.transaction():
+            listes: dict[str, list[str]] = {}
+            for p in self.base.lire("SELECT famille, texte FROM prix ORDER BY id"):
+                speciale = p["famille"] in r["speciales"].values()
+                listes.setdefault(p["famille"] if speciale else "", []).append(p["texte"])
+            for recette, envie in recettes:
+                sorte = r["speciales"].get(envie, "")
+                deja = [x["texte"] for x in self.base.lire(
+                    "SELECT texte FROM prix_soiree WHERE soiree_id = ? AND recette_id = ? AND sorte = ? ORDER BY rang", soiree["id"], recette, sorte)]
+                if not deja:
+                    sortis = {x["texte"]: x["n"] for x in self.base.lire(
+                        "SELECT texte, COUNT(*) n FROM prix_soiree WHERE soiree_id = ? GROUP BY texte", soiree["id"])}
+                    # famille vidée dans Réglages : les prix ordinaires prennent le relais
+                    liste = list(listes.get(sorte) or listes.get("") or ["1 merci, dit avec le cœur"])
+                    _hasard(soiree["graine"], recette, sorte).shuffle(liste)
+                    liste.sort(key=lambda t: sortis.get(t, 0))
+                    deja = liste[:2]
+                    for rang, texte in enumerate(deja):
+                        self.base.ecrire("INSERT INTO prix_soiree (soiree_id, recette_id, sorte, rang, texte) VALUES (?, ?, ?, ?, ?)",
+                                         soiree["id"], recette, sorte, rang, texte)
+                res[(recette, envie)] = deja
+        return res
+
+    # ------------------------------------------------------------ commandes
+    def commander(self, soiree: dict, tablette: bool, appareil: str, recette: dict, envie: str, rang: int, prenom) -> int:
+        prix = self.prix_de(soiree, [(recette["id"], envie)])[(recette["id"], envie)]
+        with self.base.transaction():
+            if not tablette and self.en_cours(soiree, appareil):
+                raise Refus("Ton verre précédent est encore au bar. Va le chercher d'abord.")
+            n = self.base.un("SELECT COUNT(*) n, SUM(etat IN ('attente', 'preparation')) ouvertes FROM commande WHERE soiree_id = ?", soiree["id"])
+            if (n["ouvertes"] or 0) >= EN_COURS_MAX or n["n"] >= PAR_SOIREE_MAX:
+                raise Refus("Le barman est débordé. Va le voir directement, avec un sourire.")
+            return self.base.ecrire(
+                "INSERT INTO commande (soiree_id, recette_id, titre, envie, prix, prenom, appareil, le) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                soiree["id"], recette["id"], recette["titre"], envie, prix[rang] if 0 <= rang < len(prix) else prix[0],
+                _propre(prenom, PRENOM_MAX), "" if tablette else appareil, self.maintenant())
+
+    def en_cours(self, soiree: dict, appareil: str) -> dict | None:
+        return self.base.un("SELECT id, titre, etat, prix FROM commande WHERE soiree_id = ? AND appareil = ? AND appareil != '' "
+                            "AND etat IN ('attente', 'preparation') ORDER BY id DESC LIMIT 1", soiree["id"], appareil)
+
+    def suivre(self, soiree: dict, appareil: str, id_: int) -> dict | None:
+        """Le téléphone ne suit que ses propres commandes."""
+        return self.base.un("SELECT id, titre, etat, prix FROM commande WHERE id = ? AND soiree_id = ? AND appareil = ? AND appareil != ''",
+                            id_, soiree["id"], appareil)
+
+    def pause(self, soiree: dict, appareil: str) -> bool:
+        return bool(appareil) and self.base.un("SELECT COUNT(*) n FROM commande WHERE soiree_id = ? AND appareil = ? AND etat != 'annulee'",
+                                               soiree["id"], appareil)["n"] >= PAUSE_APRES
+
+    def commandes(self, soiree: dict) -> list[dict]:
+        noms = regles()["par_envie"]
+        return [{**c, "envie_nom": noms[c["envie"]]["nom"] if c["envie"] in noms else ""} for c in self.base.lire(
+            "SELECT id, recette_id, titre, envie, prix, prenom, le, etat FROM commande WHERE soiree_id = ? ORDER BY id", soiree["id"])]
+
+    def changer(self, id_: int, etat: str) -> dict:
+        if etat not in ETATS:
+            raise Refus("État inconnu.")
+        s = self.ouverte()
+        c = self.base.un("SELECT * FROM commande WHERE id = ? AND soiree_id = ?", id_, s["id"] if s else -1)
+        if not c:
+            raise Refus("Cette commande n'existe plus.")
+        self.base.ecrire("UPDATE commande SET etat = ? WHERE id = ?", etat, id_)
+        return c
+
+
+def _propre(texte, maximum: int) -> str:
+    """Une ligne de texte simple : ni retour à la ligne, ni caractère de commande."""
+    t = "".join(c if c.isprintable() else " " for c in str(texte or ""))
+    return re.sub(r"\s+", " ", t).strip()[:maximum].strip()

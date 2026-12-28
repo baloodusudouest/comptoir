@@ -1107,6 +1107,22 @@ def retirer_illustration(recette_id: int):
     return etat_illustration(recette_id)
 
 
+TRAITEES_MAX = 200                                       # lignes rendues ; les nombres, eux, comptent tout
+
+
+@app.get("/api/images")
+def suivi_images(depuis: float = 0):
+    """Cocktails › Images (0.16.0) : l'image en cours, la file, et ce que le PC a traité après `depuis` (secondes depuis 1970)."""
+    n = B().un("SELECT count(*) AS total, count(nom) AS reussies FROM image_traitee WHERE le > ?", depuis)
+    lignes = B().lire("""SELECT t.id, t.titre, t.message, t.secondes, t.le, t.nom IS NOT NULL AS reussie, r.id AS recette, r.illustration, r.photo
+                         FROM image_traitee t LEFT JOIN recette r ON r.id = t.recette_id AND r.titre = t.titre
+                         WHERE t.le > ? ORDER BY t.id DESC LIMIT ?""", depuis, TRAITEES_MAX)
+    c = B().un("SELECT count(*) AS recettes, count(illustration) AS avec FROM recette")
+    return {**ETAT["images"].file(), "total": n["total"], "reussies": n["reussies"], "recettes": c["recettes"], "avec_image": c["avec"],
+            "traitees": [{**x, "reussie": bool(x["reussie"]), "photo": bool(x["photo"]),
+                          "le": datetime.fromtimestamp(x["le"]).astimezone().isoformat(timespec="seconds")} for x in lignes]}
+
+
 NOM_ILLUSTRATION = re.compile(r"^[0-9a-f]{20}-\d{1,10}$")
 
 

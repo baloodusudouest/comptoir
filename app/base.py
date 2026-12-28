@@ -50,6 +50,16 @@ CREATE TABLE IF NOT EXISTS illustration (    -- 0.14.0 : rangée par empreinte (
     secondes REAL,
     faite_le TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS image_traitee (   -- 0.16.0 : ce que le PC a traité, réussi ou raté (Cocktails › Images)
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    recette_id INTEGER,                     -- sans clé étrangère : l'historique reste quand un livre est supprimé
+    titre TEXT NOT NULL,
+    nom TEXT,                               -- image fabriquée ; vide : ratée
+    message TEXT NOT NULL DEFAULT '',       -- pourquoi, quand c'est raté
+    secondes REAL,
+    le REAL NOT NULL                        -- instant (secondes depuis 1970) : comparable quel que soit le fuseau
+);
+CREATE INDEX IF NOT EXISTS image_traitee_le ON image_traitee(le);
 CREATE TABLE IF NOT EXISTS conseil (       -- passages du livre qui ne sont pas des recettes (glace, verres, techniques…)
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     livre_id INTEGER NOT NULL REFERENCES livre(id) ON DELETE CASCADE,
@@ -190,6 +200,10 @@ class Base:
                 if colonne not in {r[1] for r in self._cnx.execute(f"PRAGMA table_info({table})")}:
                     self._cnx.execute(sql)
         self._cnx.executescript(SCHEMA)
+        if "illustration" in existantes and "image_traitee" not in existantes:      # 0.16.0 : les images déjà faites entrent une fois
+            self._cnx.execute("""INSERT INTO image_traitee (recette_id, titre, nom, secondes, le)
+                SELECT min(r.id), r.titre, i.nom, i.secondes, CAST(strftime('%s', i.faite_le) AS REAL)
+                FROM illustration i JOIN recette r ON r.illustration = i.nom GROUP BY i.nom ORDER BY i.faite_le""")
         self._cnx.commit()
 
     def lire(self, sql: str, *args) -> list[dict]:

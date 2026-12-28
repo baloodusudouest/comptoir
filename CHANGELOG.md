@@ -1,5 +1,18 @@
 # Journal des versions
 
+## 0.16.0 — 28 décembre 2026 (ce que le PC peint, et ce qu'il a fini)
+### Demande du propriétaire
+- Voir la file d'attente des images et ce que le PC a traité depuis la dernière connexion à Comptoir.
+### Interface
+- Cocktails › Images (quand le moteur d'images est réglé) : l'image en cours et son temps, la file dans l'ordre, puis les images traitées, réussies ou ratées avec la raison.
+- « Depuis ma dernière visite » au départ, « Tout » pour l'historique complet. Une visite se termine après 30 minutes d'absence : recharger la page ne remet pas le compte à zéro. Elle est propre à chaque appareil.
+- Nombre de cocktails qui ont une image générée, sur le total. Lien « Voir la file » depuis une fiche en fabrication.
+### Serveur
+- `GET /api/images?depuis=` ; table `image_traitee` (réussites et échecs, gardée après un redémarrage ou la suppression d'un livre). Les images déjà fabriquées y entrent une fois, à la mise à jour ; les échecs d'avant la 0.16.0 n'étaient pas gardés.
+- La file d'attente vit toujours en mémoire : un redémarrage de Comptoir l'oublie (en base avec la fabrication de nuit).
+- Seul le travail demandé par Comptoir est montré, pas celui d'Ollama pour d'autres applis.
+- Jamais essayé sur la vraie installation.
+
 ## 0.15.0 — 27 décembre 2026 (les ingrédients en tableau, avec le doseur)
 ### Demande du propriétaire
 - Les quantités en tableau, avec le côté du doseur à utiliser, pour préparer plus vite.

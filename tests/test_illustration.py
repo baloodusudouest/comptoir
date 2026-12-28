@@ -2,6 +2,7 @@
 import json
 import sqlite3
 import threading
+import time
 
 import httpx
 import pytest
@@ -247,3 +248,58 @@ def test_base_d_une_version_precedente(tmp_path):
     b = Base(tmp_path)
     assert b.lire("SELECT illustration FROM recette") == [] and b.lire("SELECT * FROM illustration") == []
     b.fermer()
+
+
+# ---------------------------------------------------------------- suivi (0.16.0)
+
+def test_suivi_file_puis_traitees(maison, faux):
+    a, b = (recettes(maison)[n]["id"] for n in ("Négroni", "Daïquiri de la maison"))
+    vide = maison.get("/api/images").json()
+    assert vide["en_cours"] is None and vide["attente"] == [] and vide["traitees"] == [] and vide["avec_image"] == 0
+    faux["pc"].bloque = threading.Event()
+    for r in (a, b):
+        maison.post(f"/api/recettes/{r}/illustration")
+    for _ in range(100):
+        s = maison.get("/api/images").json()
+        if s["en_cours"]:
+            break
+        time.sleep(0.02)
+    assert s["en_cours"]["id"] == a and [x["id"] for x in s["attente"]] == [b]
+    faux["pc"].bloque.set()
+    main.ETAT["images"].attendre()
+    s = maison.get("/api/images").json()
+    assert s["en_cours"] is None and s["attente"] == [] and (s["total"], s["reussies"], s["avec_image"]) == (2, 2, 2)
+    assert [x["recette"] for x in s["traitees"]] == [b, a] and s["traitees"][0]["illustration"]
+    instant = time.time()                                                    # la visite commence ici
+    assert maison.get("/api/images", params={"depuis": instant}).json()["total"] == 0
+    main.ETAT["images"].moteur._gardee = None
+    faux["pc"].injoignables = {"pc-wifi.test", "pc-cable.test"}
+    fabriquer(maison, a)
+    s = maison.get("/api/images", params={"depuis": instant}).json()
+    assert (s["total"], s["reussies"]) == (1, 0) and "éteint" in s["traitees"][0]["message"] and not s["traitees"][0]["reussie"]
+
+
+def test_suivi_garde_l_historique_d_un_livre_supprime(maison, faux):
+    fabriquer(maison, recettes(maison)["Négroni"]["id"])
+    main.B().ecrire("DELETE FROM recette")
+    x = maison.get("/api/images").json()["traitees"][0]
+    assert x["titre"] == "Négroni" and x["recette"] is None and x["reussie"]
+
+
+def test_suivi_ferme_sans_connexion(maison):
+    maison.cookies.clear()
+    assert maison.get("/api/images").status_code == 401
+
+
+def test_suivi_reprend_une_fois_les_images_deja_faites(maison, faux, tmp_path):
+    fabriquer(maison, recettes(maison)["Négroni"]["id"])
+    b = main.B()
+    b.ecrire("DROP TABLE image_traitee")
+    dossier = tmp_path / "copie"
+    dossier.mkdir()
+    b.ecrire(f"VACUUM INTO '{dossier / 'comptoir.db'}'")
+    for _ in range(2):                                                       # le second démarrage n'ajoute rien
+        c = Base(dossier)
+        lignes = c.lire("SELECT * FROM image_traitee")
+        c.fermer()
+        assert [x["titre"] for x in lignes] == ["Négroni"] and abs(lignes[0]["le"] - time.time()) < 60

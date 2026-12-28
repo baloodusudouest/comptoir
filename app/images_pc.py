@@ -124,6 +124,14 @@ class Illustrateur:
         self._file: deque[tuple[int, Demande, str]] = deque()
         self._etats: dict[int, dict] = {}       # recette → {etat: attente|en_cours|erreur, message}
         self._fil: threading.Thread | None = None
+        self._courante: dict | None = None      # {id, titre, debut} de l'image que le PC peint
+
+    def file(self) -> dict:
+        """L'image en cours et celles qui attendent, dans l'ordre (Cocktails › Images)."""
+        with self._verrou:
+            c = self._courante
+            return {"en_cours": {"id": c["id"], "titre": c["titre"], "secondes": round(time.monotonic() - c["debut"])} if c else None,
+                    "attente": [{"id": i, "titre": t} for i, _, t in self._file]}
 
     def etat(self, recette_id: int) -> dict | None:
         with self._verrou:
@@ -162,15 +170,24 @@ class Illustrateur:
                     return
                 recette_id, demande, titre = self._file.popleft()
                 self._etats[recette_id] = {"etat": "en_cours", "message": ""}
+                debut = time.monotonic()
+                self._courante = {"id": recette_id, "titre": titre, "debut": debut}
+            nom = None
             try:
-                self.fabriquer(recette_id, demande, titre)
+                nom = self.fabriquer(recette_id, demande, titre)
                 fini = None
             except ErreurImage as e:
                 fini = {"etat": "erreur", "message": str(e)}
             except Exception:                   # noqa: BLE001 — la file ne meurt pas d'une image ratée
                 log.exception("illustration en échec")
                 fini = {"etat": "erreur", "message": "L'image n'a pas pu être enregistrée."}
+            try:
+                self.base.ecrire("INSERT INTO image_traitee (recette_id, titre, nom, message, secondes, le) VALUES (?, ?, ?, ?, ?, ?)",
+                                 recette_id, titre, nom, fini["message"] if fini else "", round(time.monotonic() - debut, 1), time.time())
+            except Exception:                   # noqa: BLE001 — l'historique ne doit jamais arrêter la file
+                log.exception("historique des images non écrit")
             with self._verrou:
+                self._courante = None
                 if fini:
                     self._etats[recette_id] = fini
                 else:

@@ -4,7 +4,7 @@
   // ordre (format.md § 1) : « À traiter » en premier (avec son nombre), les écrans de travail (Au bar, Cocktails, Mon bar),
   // puis « Connexion » et « Réglages » en dernier. L'appli s'ouvre sur Au bar (ECRAN_PRINCIPAL, lib/config.js) quand
   // l'adresse est vide : « un cocktail ce soir » est le geste répété. Une adresse précise ouvre toujours l'écran demandé.
-  // Adresses : #/au-bar · #/cocktails · #/cocktails/lieux · #/cocktails/conseils · #/cocktails/conseils/5 · #/cocktail/12 ·
+  // Adresses : #/au-bar · #/cocktails · #/cocktails/lieux · #/cocktails/conseils · #/cocktails/conseils/5 · #/cocktails/images · #/cocktail/12 ·
   // #/cocktail/12/preparer (plein écran, sans rail) · #/mon-bar · #/a-traiter · #/a-traiter/recette · #/connexion · #/reglages
   import { onMount, tick } from 'svelte'
   import { fade } from 'svelte/transition'
@@ -17,6 +17,7 @@
   import { api } from '$lib/api.js'
   import { NOM_APPLI, ICONE_APPLI, ECRAN_PRINCIPAL } from '$lib/config.js'
   import { etat, recharger } from '$lib/donnees.svelte.js'
+  import { presence } from '$lib/visite.svelte.js'
   import Rail from '$lib/components/Rail.svelte'
   import Changelog from '$lib/components/Changelog.svelte'
   import Connexion from './pages/Connexion.svelte'
@@ -67,6 +68,7 @@
   const positions = new Map()
   let adresse = location.hash
   async function changerDePage() {
+    if (connecte) presence()
     positions.set(adresse, window.scrollY)
     normaliser()
     adresse = location.hash
@@ -84,7 +86,7 @@
     try {
       session = await api.get('/api/session')
       connecte = session.connecte
-      if (connecte) { await recharger(); compter() }
+      if (connecte) { presence(); await recharger(); compter() }
     } catch {
       connecte = false
     }
@@ -108,6 +110,7 @@
 </script>
 
 <svelte:window onhashchange={changerDePage} oncomptoir-deconnecte={() => (connecte = false)} />
+<svelte:document onvisibilitychange={() => connecte && presence()} />
 
 {#if connecte === false}
   <Connexion onconnecte={verifier} />
@@ -127,7 +130,7 @@
           {#if route.fiche}
             <Fiche id={route.fiche} {session} />
           {:else if route.page === 'cocktails'}
-            <Cocktails sous={route.sous} detail={route.detail} />
+            <Cocktails sous={route.sous} detail={route.detail} images={session.images} />
           {:else if route.page === 'mon-bar'}
             <MonBar />
           {:else if route.page === 'a-traiter'}

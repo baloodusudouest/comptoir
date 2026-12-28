@@ -476,7 +476,7 @@ def retirer_equivalence(page, taille):
 
 ISO = re.compile(r"\d{4}-\d{2}-\d{2}(T|\b)")
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
-PAGES = ["a-traiter", "au-bar", "cocktails", "cocktails/lieux", "cocktails/conseils", "mon-bar", "connexion", "reglages", "cocktail/1"]
+PAGES = ["a-traiter", "au-bar", "cocktails", "cocktails/lieux", "cocktails/conseils", "cocktails/images", "mon-bar", "connexion", "reglages", "cocktail/1"]
 
 
 @pytest.mark.parametrize("taille", TAILLES)
@@ -793,3 +793,33 @@ def test_image_fabriquee_depuis_la_fiche(navigateur, adresse, taille):
     page.get_by_role("button", name="Générer une image").wait_for()
     assert "/api/photos/" in image.get_attribute("src")
     assert erreurs == []
+
+
+@pytest.mark.parametrize("taille", TAILLES)
+def test_suivi_des_images(navigateur, adresse, taille):
+    """0.16.0 : image en cours, file, puis traitées ; « depuis ma dernière visite » ne garde que ce qui suit la dernière présence."""
+    page, erreurs = ouvrir(navigateur, adresse, taille, "cocktails")
+    page.evaluate("""async () => {
+        const l = (await (await fetch('/api/recettes')).json()).recettes.slice(0, 4)
+        for (const r of l) await fetch(`/api/recettes/${r.id}/illustration`, { method: 'POST' }) }""")
+    page.get_by_role("link", name="Images", exact=True).click()
+    page.locator("ol[aria-label=\"File d'attente\"] li").first.wait_for()
+    page.get_by_text(re.compile(r"^depuis \d+ s$")).wait_for()
+    sans_debordement(page)
+    page.screenshot(path=f"/tmp/images-{taille}.png", full_page=True)
+    page.get_by_text("Aucune image en cours.").wait_for(timeout=30000)
+    traitees = page.locator("ul[aria-label='Images traitées'] li")
+    assert traitees.count() >= 3                                              # la 4e recette n'a aucun ingrédient reconnu
+    sans_debordement(page)
+    page.screenshot(path=f"/tmp/images-fini-{taille}.png", full_page=True)
+    # Une heure plus tard : la dernière présence est après ces images, il n'y a rien de neuf ; « Tout » les retrouve
+    page.evaluate("localStorage.setItem('comptoir.visite', JSON.stringify({ vue: Date.now() + 1000, depuis: 0 }))")
+    page.clock.install()
+    page.clock.set_fixed_time(time.time() + 3600)
+    page.reload()
+    page.get_by_text(re.compile("0 image réussie, depuis le")).wait_for()
+    assert traitees.count() == 0
+    page.get_by_role("button", name="Tout", exact=True).click()
+    traitees.nth(2).wait_for()
+    assert erreurs == []
+    page.close()

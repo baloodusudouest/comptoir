@@ -1,7 +1,8 @@
 <script>
   // Cocktails : toutes les recettes (filtres), « Par lieu » (liste pays › région › ville, et carte embarquée)
-  // ou « Conseils » (les pages des livres qui ne sont pas des recettes).
+  // « Conseils » (les pages des livres qui ne sont pas des recettes) ou « Images » (ce que le PC peint, 0.16.0).
   import Conseils from './Conseils.svelte'
+  import Images from './Images.svelte'
   import Heart from '@lucide/svelte/icons/heart'
   import Search from '@lucide/svelte/icons/search'
   import MapIcon from '@lucide/svelte/icons/map'
@@ -13,7 +14,7 @@
   import Repliable from '$lib/components/Repliable.svelte'
   import CarteMonde from '$lib/components/CarteMonde.svelte'
 
-  let { sous = '', detail = null } = $props()
+  let { sous = '', detail = null, images = false } = $props()
 
   // ---------------------------------------------------------------- liste
   // Valeurs reprises de « vues » : le retour depuis une fiche retrouve les mêmes filtres
@@ -54,14 +55,17 @@
 <header class="mb-6 flex flex-wrap items-end justify-between gap-4">
   <h1 class="titre">Cocktails</h1>
   <nav aria-label="Vue" class="flex rounded-full border p-1 text-secondaire">
-    <a href="#/cocktails" aria-current={sous !== 'lieux' && sous !== 'conseils' ? 'page' : undefined} class="rounded-full px-4 py-1.5 text-muted-foreground aria-[current=page]:bg-secondary aria-[current=page]:text-foreground">Tous</a>
-    <a href="#/cocktails/lieux" aria-current={sous === 'lieux' ? 'page' : undefined} class="rounded-full px-4 py-1.5 text-muted-foreground aria-[current=page]:bg-secondary aria-[current=page]:text-foreground">Par lieu</a>
-    <a href="#/cocktails/conseils" aria-current={sous === 'conseils' ? 'page' : undefined} class="rounded-full px-4 py-1.5 text-muted-foreground aria-[current=page]:bg-secondary aria-[current=page]:text-foreground">Conseils</a>
+    <a href="#/cocktails" aria-current={!['lieux', 'conseils', 'images'].includes(sous) ? 'page' : undefined} class="rounded-full px-3 py-1.5 sm:px-4 text-muted-foreground aria-[current=page]:bg-secondary aria-[current=page]:text-foreground">Tous</a>
+    <a href="#/cocktails/lieux" aria-current={sous === 'lieux' ? 'page' : undefined} class="rounded-full px-3 py-1.5 sm:px-4 text-muted-foreground aria-[current=page]:bg-secondary aria-[current=page]:text-foreground">Par lieu</a>
+    <a href="#/cocktails/conseils" aria-current={sous === 'conseils' ? 'page' : undefined} class="rounded-full px-3 py-1.5 sm:px-4 text-muted-foreground aria-[current=page]:bg-secondary aria-[current=page]:text-foreground">Conseils</a>
+    {#if images}<a href="#/cocktails/images" aria-current={sous === 'images' ? 'page' : undefined} class="rounded-full px-3 py-1.5 sm:px-4 text-muted-foreground aria-[current=page]:bg-secondary aria-[current=page]:text-foreground">Images</a>{/if}
   </nav>
 </header>
 
 {#if sous === 'conseils'}
   <Conseils id={detail} />
+{:else if sous === 'images'}
+  <Images />
 {:else if sous !== 'lieux'}
   <label class="mb-4 flex h-(--hauteur-bouton) max-w-md items-center gap-2 rounded-full border border-input bg-card px-4 focus-within:border-ring">
     <Search class="size-4 text-muted-foreground" aria-hidden="true" />

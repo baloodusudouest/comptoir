@@ -50,6 +50,11 @@ CREATE TABLE IF NOT EXISTS illustration (    -- 0.14.0 : rangée par empreinte (
     secondes REAL,
     faite_le TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS image_file (      -- 0.17.0 : images demandées, pas encore faites ; survit à un redémarrage
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    recette_id INTEGER NOT NULL UNIQUE REFERENCES recette(id) ON DELETE CASCADE,
+    lot INTEGER NOT NULL DEFAULT 0          -- 1 : demandée avec d'autres ; passe après les demandes faites depuis une fiche
+);
 CREATE TABLE IF NOT EXISTS image_traitee (   -- 0.16.0 : ce que le PC a traité, réussi ou raté (Cocktails › Images)
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     recette_id INTEGER,                     -- sans clé étrangère : l'historique reste quand un livre est supprimé

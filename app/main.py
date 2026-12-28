@@ -145,6 +145,7 @@ async def cycle(app: FastAPI):
     ETAT["images"] = Illustrateur(base, cfg.data / "illustrations",
                                   MoteurPC(cfg.images_url, cfg.images_url_secours, cfg.images_cle, ETAT.get("client_images")),
                                   _noter, maintenant, _demande_illustration)
+    ETAT["images"].reprendre()                # 0.17.0 : la file laissée par l'arrêt précédent
     if cfg.travail_auto:
         travail.demarrer()
     maison.TACHES.declarer(TACHE_IMPORT, type="demande")
@@ -174,6 +175,7 @@ async def cycle(app: FastAPI):
             t.cancel()
         await asyncio.gather(*taches, return_exceptions=True)
         travail.arreter()
+        await asyncio.to_thread(ETAT["images"].arreter)
         base.fermer()
 
 
@@ -1076,16 +1078,12 @@ def etat_illustration(recette_id: int):
 @app.post("/api/recettes/{recette_id}/illustration", status_code=202)
 def fabriquer_illustration(recette_id: int):
     """« Générer » ou « Refaire » : met l'image en route et répond aussitôt. L'ancienne image reste montrée pendant ce temps."""
-    r = _recette(recette_id)
+    _recette(recette_id)
     if not ETAT["cfg"].images_url:
         raise HTTPException(409, "Le moteur d'images du PC n'est pas réglé dans la stack.")
-    d = _demande_illustration(recette_id)
-    if d is None:
+    if _demande_illustration(recette_id) is None:
         raise HTTPException(409, "Aucun ingrédient de cette recette n'est reconnu : corrige-la d'abord.")
-    try:
-        ETAT["images"].demander(recette_id, d, r["titre"])
-    except ErreurImage as e:
-        raise HTTPException(429, str(e))
+    ETAT["images"].demander([recette_id])
     return etat_illustration(recette_id)
 
 
@@ -1107,6 +1105,7 @@ def retirer_illustration(recette_id: int):
     return etat_illustration(recette_id)
 
 
+SECONDES_PAR_IMAGE = 40                                  # avant toute mesure : essais du 27/12/2026
 TRAITEES_MAX = 200                                       # lignes rendues ; les nombres, eux, comptent tout
 
 
@@ -1117,10 +1116,54 @@ def suivi_images(depuis: float = 0):
     lignes = B().lire("""SELECT t.id, t.titre, t.message, t.secondes, t.le, t.nom IS NOT NULL AS reussie, r.id AS recette, r.illustration, r.photo
                          FROM image_traitee t LEFT JOIN recette r ON r.id = t.recette_id AND r.titre = t.titre
                          WHERE t.le > ? ORDER BY t.id DESC LIMIT ?""", depuis, TRAITEES_MAX)
-    c = B().un("SELECT count(*) AS recettes, count(illustration) AS avec FROM recette")
-    return {**ETAT["images"].file(), "total": n["total"], "reussies": n["reussies"], "recettes": c["recettes"], "avec_image": c["avec"],
+    c = B().un("SELECT count(*) AS recettes, count(illustration) AS avec, count(DISTINCT illustration) AS images FROM recette")
+    m = B().un("SELECT avg(secondes) AS s FROM (SELECT secondes FROM image_traitee WHERE nom IS NOT NULL ORDER BY id DESC LIMIT 20)")
+    return {**ETAT["images"].file(), "total": n["total"], "reussies": n["reussies"], "recettes": c["recettes"], "avec_image": c["avec"], "images": c["images"],
+            "secondes_par_image": round(m["s"] or SECONDES_PAR_IMAGE, 1),
             "traitees": [{**x, "reussie": bool(x["reussie"]), "photo": bool(x["photo"]),
                           "le": datetime.fromtimestamp(x["le"]).astimezone().isoformat(timespec="seconds")} for x in lignes]}
+
+
+def _demander_lot(recettes: list[int], phrase: str) -> dict:
+    """Ajoute un lot à la file. Une recette sans aucun ingrédient reconnu est laissée de côté et comptée."""
+    if not ETAT["cfg"].images_url:
+        raise HTTPException(409, "Le moteur d'images du PC n'est pas réglé dans la stack.")
+    possibles = {x["recette_id"] for x in B().lire("SELECT DISTINCT recette_id FROM ligne WHERE ingredient IS NOT NULL")}
+    bonnes = [r for r in dict.fromkeys(recettes) if r in possibles]
+    n = ETAT["images"].demander(bonnes, lot=True)
+    if n:
+        _noter("illustration", f"{phrase} : {n} {'images demandées' if n > 1 else 'image demandée'} au PC.", "ecran", service="images")
+    return {"ajoutees": n, "deja": len(bonnes) - n, "impossibles": len(set(recettes)) - len(bonnes)}
+
+
+@app.post("/api/images", status_code=202)
+def demander_images(corps: dict = Body(...)):
+    """Cocktails › Choisir (0.17.0) : générer ou refaire l'image des cocktails cochés, dans l'ordre de l'écran."""
+    ids = corps.get("recettes")
+    if not isinstance(ids, list) or not ids or len(ids) > 10000 or not all(type(i) is int for i in ids):
+        raise HTTPException(400, "Coche au moins un cocktail.")
+    connues = {x["id"] for x in B().lire("SELECT id FROM recette")}
+    return _demander_lot([i for i in ids if i in connues], "Cocktails cochés")
+
+
+@app.post("/api/images/refaire", status_code=202)
+def refaire_images():
+    """Connexion › Images du PC (0.17.0) : refait toutes les images déjà générées, favoris d'abord. Une image partagée par deux
+    recettes identiques n'est refaite qu'une fois. L'ancienne reste montrée jusqu'à la nouvelle."""
+    ids = [x["id"] for x in B().lire("""SELECT min(r.id) AS id, max(f.recette_id IS NOT NULL) AS favori FROM recette r LEFT JOIN favori f ON f.recette_id = r.id
+                                        WHERE r.illustration IS NOT NULL GROUP BY r.illustration ORDER BY favori DESC, r.titre""")]
+    if not ids:
+        raise HTTPException(409, "Aucune image générée pour l'instant.")
+    return _demander_lot(ids, "Images déjà générées, à refaire")
+
+
+@app.delete("/api/images/file")
+def vider_file_images():
+    """Oublie les images qui attendent ; celle que le PC peint va au bout."""
+    n = ETAT["images"].vider()
+    if n:
+        _noter("illustration", f"File des images vidée : {n} {'images' if n > 1 else 'image'} en attente.", "ecran", service="images")
+    return {"retirees": n}
 
 
 NOM_ILLUSTRATION = re.compile(r"^[0-9a-f]{20}-\d{1,10}$")
@@ -1578,7 +1621,7 @@ TEXTES_SOURCES = {
                 "lit": "Le texte d'une seule recette, celle que tu lui envoies depuis À traiter.",
                 "ecrit": "Rien : sa proposition attend que tu la valides ou la corriges.",
                 "reglage": "COMPTOIR_MISTRAL_CLE"},
-    "images": {"role": "Fabrique l'image d'un cocktail sur ton clic, avec la carte graphique du PC. PC éteint : rien ne part.",
+    "images": {"role": "Fabrique l'image d'un cocktail sur ton clic, avec la carte graphique du PC. PC éteint : les images cochées en nombre attendent son retour.",
                "lit": "Une phrase en anglais : le verre, la couleur, les fruits et l'alcool du cocktail. Ni le livre, ni sa photo.",
                "ecrit": "Rien sur le PC. L'image rendue est gardée dans le dossier de données de Comptoir.",
                "reglage": "COMPTOIR_IMAGES_URL"},

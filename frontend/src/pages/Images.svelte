@@ -7,7 +7,9 @@
   import { recharger } from '$lib/donnees.svelte.js'
   import { visite } from '$lib/visite.svelte.js'
   import { Button } from '$lib/components/ui/button/index.js'
+  import { dureeLot } from '$lib/images.js'
   import Attente from '$lib/components/Attente.svelte'
+  import BoutonMaintenu from '$lib/components/BoutonMaintenu.svelte'
   import Repliable from '$lib/components/Repliable.svelte'
   import Vignette from '$lib/components/Vignette.svelte'
 
@@ -28,6 +30,9 @@
     } catch (e) { erreur = e.message }
     clearTimeout(minuterie)
     if (!fini && document.visibilityState === 'visible') minuterie = setTimeout(lire, d?.en_cours || d?.attente.length ? 3000 : 15000)
+  }
+  async function vider() {
+    try { await api.del('/api/images/file'); await lire() } catch (e) { erreur = e.message }
   }
   function basculer(v) { tout = v; lire() }
   const duree = (s) => s < 60 ? `${Math.round(s)} s` : `${Math.floor(s / 60)} min ${String(Math.round(s) % 60).padStart(2, '0')}`
@@ -56,14 +61,20 @@
     {/if}
   </section>
 
+  {#if d.pause}<p class="mb-5 rounded-xl border border-primary/50 px-4 py-2 text-secondaire" role="status">File en pause : {d.pause} Nouvel essai toutes les 5 minutes.</p>{/if}
   {#if d.attente.length}
-    <Repliable titre="File d'attente" nombre={d.attente.length} class="mb-5">
+    <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+      <p class="text-secondaire text-muted-foreground">{dureeLot(d.attente_total, d.secondes_par_image).replace(/^e/, 'E')} de travail en attente.</p>
+      <BoutonMaintenu forme="bouton" nom="Vider la file" onconfirme={vider} />
+    </div>
+    <Repliable titre="File d'attente" nombre={d.attente_total} class="mb-5">
       <ol aria-label="File d'attente" class="divide-y">
         {#each d.attente as x, i (x.id)}
           <li class="flex gap-3 px-2 py-2.5"><span class="w-6 shrink-0 text-right tabular-nums text-muted-foreground">{i + 1}</span>
             <a class="min-w-0 underline-offset-4 hover:underline" href={`#/cocktail/${x.id}`}>{x.titre}</a></li>
         {/each}
       </ol>
+      {#if d.attente_total > d.attente.length}<p class="px-2 py-2 text-secondaire text-muted-foreground">Et {d.attente_total - d.attente.length} autres.</p>{/if}
     </Repliable>
   {:else}
     <p class="mb-5 text-muted-foreground">Aucune image en attente.</p>

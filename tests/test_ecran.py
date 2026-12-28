@@ -823,3 +823,47 @@ def test_suivi_des_images(navigateur, adresse, taille):
     traitees.nth(2).wait_for()
     assert erreurs == []
     page.close()
+
+
+@pytest.mark.parametrize("taille", TAILLES)
+def test_choisir_des_cocktails_pour_les_images(navigateur, adresse, taille):
+    """0.17.0 : cocher des cartes (sans ouvrir la fiche), lancer le lot, puis refaire toutes les images depuis Connexion."""
+    page, erreurs = ouvrir(navigateur, adresse, taille, "cocktails")
+    page.get_by_role("button", name="Choisir pour les images").click()
+    lancer = page.locator("section[aria-label='Images des cocktails cochés']").get_by_role("button", name=re.compile("^(Générer|Refaire)"))
+    assert lancer.is_disabled()
+    cartes = page.locator("ul[aria-label=Recettes] li")
+    for nom in ("Brise du Large", "Daïquiri de la maison"):
+        cartes.filter(has_text=nom).first.locator("label").click()
+    page.get_by_text("2 cochés, environ 1 min").wait_for()
+    assert page.url.endswith("#/cocktails")
+    page.get_by_label("Chercher un cocktail").fill("citronnade")                 # les coches restent quand la liste change
+    page.get_by_text("2 cochés").wait_for()
+    page.get_by_role("button", name="Tout cocher").click()
+    page.get_by_text("3 cochés").wait_for()
+    page.get_by_label("Chercher un cocktail").fill("")
+    page.wait_for_timeout(200)
+    sans_debordement(page)
+    page.screenshot(path=f"/tmp/choix-{taille}.png")
+    lancer.click()
+    page.get_by_text("3 images ajoutées à la file.").wait_for()
+    assert page.locator("ul[aria-label=Recettes] input[type=checkbox]").count() == 0
+    page.get_by_role("link", name="Voir la file").click()
+    page.get_by_role("button", name="Vider la file").wait_for()
+    sans_debordement(page)
+    page.screenshot(path=f"/tmp/file-{taille}.png")
+    page.get_by_text("Aucune image en cours.").wait_for(timeout=30000)
+    page.goto(adresse + "/#/connexion")
+    ouvrir_fiche(page, "Images du PC")
+    page.get_by_role("button", name="Refaire toutes les images").click()
+    page.get_by_text(re.compile("^Refaire les \\d+ images \\?")).wait_for()
+    sans_debordement(page)
+    page.screenshot(path=f"/tmp/refaire-{taille}.png", full_page=True)
+    page.get_by_role("button", name="Annuler").click()
+    page.get_by_role("button", name="Refaire toutes les images").click()
+    page.get_by_role("button", name="Oui, refaire").click()
+    page.get_by_text(re.compile("images ajoutées à la file")).wait_for()
+    page.get_by_role("link", name="Voir la file").click()
+    page.get_by_text("Aucune image en cours.").wait_for(timeout=30000)
+    assert erreurs == []
+    page.close()

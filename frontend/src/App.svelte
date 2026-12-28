@@ -136,7 +136,7 @@
           {:else if route.page === 'a-traiter'}
             <ATraiter sous={route.sous} />
           {:else if route.page === 'connexion'}
-            <EcranConnexion ondeconnecte={() => (connecte = false)} />
+            <EcranConnexion images={session.images} ondeconnecte={() => (connecte = false)} />
           {:else if route.page === 'reglages'}
             <Reglages {session} {deconnecter} onversion={ouvrirChangelog} />
           {:else}

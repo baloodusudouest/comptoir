@@ -102,7 +102,7 @@
         <p class="mt-3 text-petit text-muted-foreground">Image générée d'après les ingrédients.</p>
       {/if}
       {#if enFabrication}
-        <p class="mt-3 text-secondaire text-muted-foreground" role="status">{r.fabrication.etat === 'attente' ? 'Une autre image est en cours, celle-ci suit.' : 'Le PC peint l\'image, environ 1 minute. Tu peux quitter la fiche.'} <a class="text-foreground underline underline-offset-4" href="#/cocktails/images">Voir la file</a></p>
+        <p class="mt-3 text-secondaire text-muted-foreground" role="status">{r.fabrication.etat === 'attente' ? (r.fabrication.message ? `En attente : ${r.fabrication.message}` : 'D\'autres images passent avant, celle-ci suit.') : 'Le PC peint l\'image, environ 1 minute. Tu peux quitter la fiche.'} <a class="text-foreground underline underline-offset-4" href="#/cocktails/images">Voir la file</a></p>
       {:else if session.images}
         <div class="mt-3 flex flex-wrap gap-2">
           {#if r.illustration}

@@ -5,9 +5,12 @@
   import Images from './Images.svelte'
   import Heart from '@lucide/svelte/icons/heart'
   import Search from '@lucide/svelte/icons/search'
+  import ListChecks from '@lucide/svelte/icons/list-checks'
   import MapIcon from '@lucide/svelte/icons/map'
   import List from '@lucide/svelte/icons/list'
   import { etat, nomsLieux, nomContient, vues } from '$lib/donnees.svelte.js'
+  import { api } from '$lib/api.js'
+  import { bilanLot, dureeLot } from '$lib/images.js'
   import CarteCocktail from '$lib/components/CarteCocktail.svelte'
   import { Button } from '$lib/components/ui/button/index.js'
   import Vide from '$lib/components/Vide.svelte'
@@ -30,6 +33,31 @@
       (!livre || String(r.livre_id) === livre) && (!base || r.base === base) && (!favoris || r.favori) && nomContient(r, recherche) &&
       (quoi === 'tout' || (quoi === 'faisables' ? etat.faisables.has(r.id) : etat.presque.has(r.id))))
     .sort((a, b) => (livre ? numero(a.pages) - numero(b.pages) : 0) || etat.recettes.indexOf(a) - etat.recettes.indexOf(b)))   // ordre alphabétique donné par le serveur
+
+  // ---------------------------------------------------------------- choisir des cocktails pour leur image (0.17.0)
+  // Les coches restent quand on change de filtre : on peut réunir plusieurs recherches dans un même lot.
+  let modeChoix = $state(false)
+  let coches = $state(new Set())
+  let envoi = $state(false)
+  let bilan = $state('')
+  let erreurLot = $state('')
+  let ordonnees = $derived([...liste.filter((r) => coches.has(r.id)), ...etat.recettes.filter((r) => coches.has(r.id) && !liste.includes(r))])
+  let aRefaire = $derived(ordonnees.filter((r) => r.illustration).length)
+  let libelleLot = $derived.by(() => {
+    const n = ordonnees.length, neuves = n - aRefaire
+    if (!n) return 'Générer les images'
+    if (!aRefaire) return n > 1 ? `Générer ${n} images` : 'Générer 1 image'
+    if (!neuves) return n > 1 ? `Refaire ${n} images` : 'Refaire 1 image'
+    return `Générer ${neuves}, refaire ${aRefaire}`
+  })
+  function cocher(id) { const n = new Set(coches); n.has(id) ? n.delete(id) : n.add(id); coches = n }
+  function ajouter(rs) { coches = new Set([...coches, ...rs.map((r) => r.id)]) }
+  function quitterChoix() { modeChoix = false; coches = new Set(); erreurLot = '' }
+  async function lancer() {
+    envoi = true; erreurLot = ''
+    try { bilan = bilanLot(await api.post('/api/images', { recettes: ordonnees.map((r) => r.id) })); quitterChoix() } catch (e) { erreurLot = e.message }
+    envoi = false
+  }
 
   // ---------------------------------------------------------------- par lieu
   let sorte = $state(vues.lieux.sorte)   // cree_a, evoque, les-deux
@@ -95,11 +123,33 @@
     <Button variant="outline" class="rounded-full" aria-pressed={favoris} onclick={() => (favoris = !favoris)}>
       <Heart class="size-4" aria-hidden="true" /> Favoris
     </Button>
+    {#if images && !modeChoix}
+      <Button variant="outline" class="rounded-full" onclick={() => { modeChoix = true; bilan = '' }}><ListChecks class="size-4" aria-hidden="true" /> Choisir pour les images</Button>
+    {/if}
   </div>
+  {#if modeChoix}
+    <section aria-label="Images des cocktails cochés" class="sticky top-[calc(0.5rem+env(safe-area-inset-top))] z-20 mb-4 rounded-2xl border border-primary bg-card p-3 shadow-lg">
+      <div class="flex flex-wrap items-center gap-2">
+        <Button variant="outline" onclick={() => ajouter(liste)}>Tout cocher</Button>
+        <Button variant="outline" onclick={() => ajouter(liste.filter((r) => !r.illustration))}>Cocher sans image</Button>
+        {#if coches.size}<Button variant="ghost" onclick={() => (coches = new Set())}>Tout décocher</Button>{/if}
+        <div class="flex flex-wrap items-center gap-2 sm:ml-auto">
+          <Button variant="outline" onclick={quitterChoix}>Annuler</Button>
+          <Button onclick={lancer} disabled={envoi || !ordonnees.length}>{envoi ? 'Envoi…' : libelleLot}</Button>
+        </div>
+      </div>
+      <p class="mt-2 text-secondaire text-muted-foreground" role="status">
+        {ordonnees.length ? `${ordonnees.length} ${ordonnees.length > 1 ? 'cochés' : 'coché'}, ${dureeLot(ordonnees.length)} de travail pour le PC.` : 'Coche les cocktails dont tu veux l\'image.'}
+      </p>
+      {#if erreurLot}<p class="mt-1 text-secondaire text-destructive" role="alert">{erreurLot}</p>{/if}
+    </section>
+  {/if}
+  {#if bilan}<p class="mb-4 text-secondaire" role="status">{bilan} <a class="underline underline-offset-4" href="#/cocktails/images">Voir la file</a></p>{/if}
   <p class="mb-4 text-secondaire text-muted-foreground" role="status">{liste.length} {liste.length > 1 ? 'recettes' : 'recette'}{livre ? ', dans l\'ordre des pages du livre' : ''}</p>
   <ul aria-label="Recettes" class="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
     {#each liste as r (r.id)}
-      <li><CarteCocktail recette={r} manque={etat.presque.get(r.id)} lieux={nomsLieux([...r.cree_a, ...r.evoque])} /></li>
+      <li><CarteCocktail recette={r} manque={etat.presque.get(r.id)} lieux={nomsLieux([...r.cree_a, ...r.evoque])}
+                         choix={modeChoix ? { coche: coches.has(r.id), basculer: () => cocher(r.id) } : null} /></li>
     {/each}
   </ul>
   {#if etat.charge && etat.recettes.length && !liste.length}

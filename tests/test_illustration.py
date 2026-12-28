@@ -303,3 +303,142 @@ def test_suivi_reprend_une_fois_les_images_deja_faites(maison, faux, tmp_path):
         lignes = c.lire("SELECT * FROM image_traitee")
         c.fermer()
         assert [x["titre"] for x in lignes] == ["Négroni"] and abs(lignes[0]["le"] - time.time()) < 60
+
+
+# ---------------------------------------------------------------- lots (0.17.0)
+
+def possibles(c, n):
+    """Des recettes dont l'image est possible ; le livre d'essai en a peu, on le complète."""
+    ids = [x["id"] for x in recettes(c).values() if main._demande_illustration(x["id"])]
+    livre = main.B().un("SELECT id FROM livre")["id"]
+    while len(ids) < n:
+        k = main.B().ecrire("INSERT INTO recette (livre_id, titre) VALUES (?, ?)", livre, f"Essai {len(ids)}")
+        main.B().ecrire("INSERT INTO ligne (recette_id, ordre, texte, nom, ingredient) VALUES (?, 0, 'gin', 'gin', 'gin')", k)
+        ids.append(k)
+    return ids[:n]
+
+
+def vite(test, secondes=5):
+    fin = time.monotonic() + secondes
+    while time.monotonic() < fin:
+        if (r := test()):
+            return r
+        time.sleep(0.02)
+    raise AssertionError("trop long")
+
+
+def test_lot_dans_l_ordre_et_la_fiche_passe_devant(maison, faux):
+    a, b, c = possibles(maison, 3)
+    faux["pc"].bloque = threading.Event()
+    assert maison.post("/api/images", json={"recettes": [a, b, a]}).json() == {"ajoutees": 2, "deja": 0, "impossibles": 0}
+    vite(lambda: maison.get("/api/images").json()["en_cours"])
+    assert maison.post("/api/images", json={"recettes": [a, b]}).json()["deja"] == 2
+    maison.post(f"/api/recettes/{c}/illustration")
+    s = maison.get("/api/images").json()
+    assert s["en_cours"]["id"] == a and [x["id"] for x in s["attente"]] == [c, b] and s["attente_total"] == 2
+    faux["pc"].bloque.set()
+    main.ETAT["images"].attendre()
+    assert [x["recette"] for x in maison.get("/api/images").json()["traitees"]] == [b, c, a]
+    phrases = [x["phrase"] for x in maison.get("/api/journal").json()["lignes"]]
+    assert sum("fabriquée par le PC" in p for p in phrases) == 1 and any("2 images demandées" in p for p in phrases)   # un lot : une ligne
+
+
+def test_lot_pc_eteint_attend_puis_reprend(maison, faux):
+    a, b, c = possibles(maison, 3)
+    faux["pc"].injoignables = {"pc-wifi.test", "pc-cable.test"}
+    maison.post("/api/images", json={"recettes": [a, b]})
+    s = vite(lambda: (x := maison.get("/api/images").json())["pause"] and x)
+    assert "éteint" in s["pause"] and s["attente_total"] == 2 and s["total"] == 0           # rien n'est perdu ni compté raté
+    assert "éteint" in maison.get(f"/api/recettes/{a}/illustration").json()["fabrication"]["message"]
+    faux["pc"].injoignables = set()
+    maison.post("/api/images", json={"recettes": [c]})                                     # une demande réveille la file
+    main.ETAT["images"].attendre()
+    assert maison.get("/api/images").json()["reussies"] == 3
+
+
+def test_vider_la_file(maison, faux):
+    ids = possibles(maison, 3)
+    faux["pc"].injoignables = {"pc-wifi.test", "pc-cable.test"}
+    maison.post("/api/images", json={"recettes": ids})
+    vite(lambda: maison.get("/api/images").json()["pause"])
+    assert maison.delete("/api/images/file").json() == {"retirees": 3}
+    main.ETAT["images"].attendre()
+    s = maison.get("/api/images").json()
+    assert s["attente"] == [] and s["pause"] == "" and s["total"] == 0
+
+
+def test_moteur_en_panne_n_use_pas_toute_la_file(maison, faux):
+    ids = possibles(maison, 5)
+    faux["pc"].statut = 500
+    maison.post("/api/images", json={"recettes": ids})
+    s = vite(lambda: (x := maison.get("/api/images").json())["pause"] and x)
+    assert "Trois images" in s["pause"] and s["attente_total"] == 2 and s["total"] == 3
+    maison.delete("/api/images/file")
+
+
+def test_liaison_coupee_trois_fois_compte_ratee(maison, faux, monkeypatch):
+    monkeypatch.setattr("app.images_pc.REESSAI_S", 0.01)
+    rid = recettes(maison)["Négroni"]["id"]
+
+    def coupe(requete):
+        if requete.url.path == "/v1/models":
+            return httpx.Response(200, json={"data": []})
+        raise httpx.ReadError("coupé", request=requete)
+    main.ETAT["images"].moteur._client = httpx.Client(transport=httpx.MockTransport(coupe))
+    maison.post("/api/images", json={"recettes": [rid]})
+    main.ETAT["images"].attendre()
+    s = maison.get("/api/images").json()
+    assert s["attente_total"] == 0 and s["total"] == 1 and "coupé" in s["traitees"][0]["message"]
+
+
+def test_la_file_survit_a_un_redemarrage(tmp_path, faux):
+    reglages = dict(images_url=WIFI, images_url_secours=CABLE, images_cle=FauxPC.CLE)
+    faux["pc"].injoignables = {"pc-wifi.test", "pc-cable.test"}
+    with fabriquer_client(tmp_path, faux, **reglages) as c:
+        c.post("/api/connexion", json={"mot_de_passe": MDP})
+        c.post("/api/livres/import", content=livre_scriptorium())
+        ids = possibles(c, 2)
+        c.post("/api/images", json={"recettes": ids})
+        vite(lambda: c.get("/api/images").json()["pause"])
+    faux["pc"].injoignables = set()
+    with fabriquer_client(tmp_path, faux, **reglages) as c:
+        c.post("/api/connexion", json={"mot_de_passe": MDP})
+        main.ETAT["images"].attendre()
+        s = c.get("/api/images").json()
+        assert s["attente_total"] == 0 and s["reussies"] == 2
+
+
+def test_refaire_toutes_les_images(maison, faux):
+    assert maison.post("/api/images/refaire").status_code == 409                          # rien à refaire
+    a, b, c = possibles(maison, 3)
+    noms = [fabriquer(maison, r)["illustration"] for r in (a, b)]
+    maison.post(f"/api/recettes/{b}/favori", json={"favori": True})
+    faux["pc"].bloque = threading.Event()
+    assert maison.post("/api/images/refaire").json()["ajoutees"] == 2
+    s = vite(lambda: (x := maison.get("/api/images").json())["en_cours"] and x)
+    assert s["en_cours"]["id"] == b and maison.get(f"/api/recettes/{b}").json()["illustration"] == noms[1]   # favori d'abord, l'ancienne reste
+    faux["pc"].bloque.set()
+    main.ETAT["images"].attendre()
+    apres = [maison.get(f"/api/recettes/{r}").json()["illustration"] for r in (a, b, c)]
+    assert apres[0] != noms[0] and apres[1] != noms[1] and apres[2] is None and len(fichiers()) == 2
+
+
+@pytest.mark.parametrize("corps", [{}, {"recettes": []}, {"recettes": "1"}, {"recettes": [True]}, {"recettes": ["1"]}])
+def test_lot_refuse(maison, corps):
+    assert maison.post("/api/images", json=corps).status_code == 400
+
+
+def test_lot_sans_reglage(client):
+    assert client.get("/api/session").json()["images"] is False
+    assert client.post("/api/images", json={"recettes": [1]}).status_code == 409
+
+
+def test_lot_sans_connexion(maison):
+    maison.cookies.clear()
+    assert maison.post("/api/images", json={"recettes": [1]}).status_code == 401
+    assert maison.post("/api/images/refaire").status_code == 401 and maison.delete("/api/images/file").status_code == 401
+
+
+def test_lot_laisse_de_cote_une_recette_sans_ingredient_reconnu(maison, faux):
+    mauvaise = next(x["id"] for x in recettes(maison).values() if not main._demande_illustration(x["id"]))
+    assert maison.post("/api/images", json={"recettes": [mauvaise]}).json() == {"ajoutees": 0, "deja": 0, "impossibles": 1}

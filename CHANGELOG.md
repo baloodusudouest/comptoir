@@ -1,5 +1,20 @@
 # Journal des versions
 
+## 0.17.0 — 28 décembre 2026 (des images par lots, et tout refaire)
+### Demandes du propriétaire
+- Refaire les images déjà générées depuis Connexion.
+- Cocher des cocktails dans Cocktails pour générer ou refaire leurs images.
+### Interface
+- Cocktails › « Choisir pour les images » : la carte entière se coche. « Tout cocher » prend la liste affichée (filtres et recherche compris), « Cocher sans image » laisse de côté celles déjà faites. Les coches restent quand on change de filtre. Le bouton dit combien sont à générer et à refaire, avec la durée.
+- Connexion › Images du PC : « Refaire toutes les images », avec le nombre et la durée avant de confirmer. L'ancienne image reste jusqu'à la nouvelle.
+- Cocktails › Images : durée de la file, « Vider la file », et la raison d'une pause.
+### Serveur
+- La file est en base (`image_file`) : un redémarrage la reprend, l'image en cours comprise. La limite de vingt images est retirée.
+- Une image demandée depuis une fiche passe avant les lots.
+- PC éteint, moteur arrêté ou clé refusée : un lot attend et réessaie toutes les 5 minutes ; une demande seule échoue aussitôt avec un message, comme avant. Trois images ratées de suite mettent la file en pause.
+- `POST /api/images`, `POST /api/images/refaire`, `DELETE /api/images/file`. Un lot fait une seule ligne au Journal.
+- Jamais essayé sur la vraie installation.
+
 ## 0.16.0 — 28 décembre 2026 (ce que le PC peint, et ce qu'il a fini)
 ### Demande du propriétaire
 - Voir la file d'attente des images et ce que le PC a traité depuis la dernière connexion à Comptoir.

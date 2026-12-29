@@ -122,12 +122,17 @@ def ouvrir(octets: bytes):
         raise ErreurImage("Le PC a répondu, mais l'image est illisible.") from e
 
 
+PAUSE_SOIREE = "Une soirée Douze points se joue : l'IA du PC attend la fin, pour ne pas faire saccader la télé."
+SOIREE_S = 60.0
+
+
 class Illustrateur:
     """Une image à la fois. La file est en base (`image_file`, 0.17.0) : un redémarrage la reprend, l'image en cours comprise.
     Une demande faite depuis une fiche passe avant les lots. PC absent : une demande seule échoue aussitôt avec un message ;
     un lot, lui, attend le PC (nouvel essai toutes les 5 minutes, ou dès qu'une autre image est demandée)."""
 
-    def __init__(self, base, dossier: Path, moteur: MoteurPC, noter=None, maintenant=None, relire=None, controleur=None):
+    def __init__(self, base, dossier: Path, moteur: MoteurPC, noter=None, maintenant=None, relire=None, controleur=None, occupe=None):
+        self.occupe = occupe or (lambda: False)  # 0.30.0 : une soirée Douze points se joue, le PC est à la télé
         self.controleur = controleur            # 0.29.0 : l'IA qui regarde les images (controle_images.py)
         self.base, self.dossier, self.moteur, self.noter, self.maintenant = base, dossier, moteur, noter, maintenant
         self.relire = relire                    # recette_id → Demande actuelle : la recette a pu changer pendant la fabrication
@@ -273,6 +278,10 @@ class Illustrateur:
 
     def _une(self) -> str | None:
         """La prochaine image. Rend None quand la file est vide, un message quand elle doit attendre le PC, sinon ""."""
+        if self.occupe():                       # hors du verrou : c'est une question à une autre appli
+            with self._verrou:
+                if self._a_controler() or self.moteur.regle and self.base.un("SELECT 1 FROM image_file LIMIT 1"):
+                    return self._mettre_en_pause(PAUSE_SOIREE, SOIREE_S)
         with self._verrou:
             t = self.base.un("""SELECT f.recette_id, f.lot, f.suite, r.titre, r.illustration FROM image_file f
                                 JOIN recette r ON r.id = f.recette_id ORDER BY f.lot, f.suite, f.id LIMIT 1""") if self.moteur.regle else None

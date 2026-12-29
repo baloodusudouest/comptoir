@@ -69,7 +69,7 @@
     {/if}
   </section>
 
-  {#if d.pause}<p class="mb-5 rounded-xl border border-primary/50 px-4 py-2 text-secondaire" role="status">File en pause : {d.pause}{d.pause.startsWith('Le contrôle') ? '' : ' Nouvel essai toutes les 5 minutes.'}</p>{/if}
+  {#if d.pause}<p class="mb-5 rounded-xl border border-primary/50 px-4 py-2 text-secondaire" role="status">File en pause : {d.pause}{/^(Le contrôle|Une soirée)/.test(d.pause) ? '' : ' Nouvel essai toutes les 5 minutes.'}</p>{/if}
   {#if d.controle.attente}<p class="mb-3 text-secondaire text-muted-foreground">{d.controle.attente} {d.controle.attente > 1 ? 'images attendent leur' : 'image attend son'} contrôle.{#if !d.attente.length}{' '}<BoutonMaintenu forme="bouton" nom="Vider la file" onconfirme={vider} />{/if}</p>{/if}
   {#if d.attente.length}
     <div class="mb-3 flex flex-wrap items-center justify-between gap-3">

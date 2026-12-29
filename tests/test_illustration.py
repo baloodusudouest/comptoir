@@ -503,3 +503,39 @@ def test_lot_sans_connexion(maison):
 def test_lot_laisse_de_cote_une_recette_sans_ingredient_reconnu(maison, faux):
     mauvaise = next(x["id"] for x in recettes(maison).values() if not main._demande_illustration(x["id"]))
     assert maison.post("/api/images", json={"recettes": [mauvaise]}).json() == {"ajoutees": 0, "deja": 0, "impossibles": 1}
+
+
+def test_l_ia_du_pc_attend_la_fin_de_la_soiree_douze_points(tmp_path, faux, monkeypatch):
+    """0.30.0 : le PC dessine l'écran de la télé pendant une soirée Douze points : aucune image ne part, puis la file reprend."""
+    import httpx
+
+    from app import images_pc
+    soiree = {"en_cours": True, "panne": False, "lu": 0}
+
+    def douze(r):
+        soiree["lu"] += 1
+        if soiree["panne"]:
+            raise httpx.ConnectError("éteint", request=r)
+        assert r.url.path == "/externe/calendrier"
+        return httpx.Response(200, json={"en_cours": soiree["en_cours"], "soirees": []})
+    monkeypatch.setenv("MAISON_JETON", "jeton-commun-de-test-12345")
+    monkeypatch.setattr(images_pc, "SOIREE_S", 0.1)
+    c = fabriquer_client(tmp_path, faux, images_url=WIFI, images_cle=FauxPC.CLE, douze_points_url="http://douze.test")
+    main.ETAT["client_maison"] = httpx.Client(transport=httpx.MockTransport(douze))
+    try:
+        with c:
+            c.post("/api/connexion", json={"mot_de_passe": MDP})
+            assert c.post("/api/livres/import", content=livre_scriptorium()).status_code == 200
+            a, b = possibles(c, 2)
+            c.post("/api/images", json={"recettes": [a]})
+            c.post(f"/api/recettes/{b}/illustration")                                     # même une seule, depuis une fiche
+            vite(lambda: "Douze points" in c.get("/api/images").json()["pause"])
+            assert "Douze points" in c.get(f"/api/recettes/{b}/illustration").json()["fabrication"]["message"]
+            soiree["panne"] = True                                                        # il redémarre en pleine soirée : on attend toujours
+            vite(lambda: soiree["lu"] > 6)
+            assert c.get("/api/images").json()["attente_total"] == 2 and c.get("/api/images").json()["total"] == 0
+            soiree.update(panne=False, en_cours=False)
+            main.ETAT["images"].attendre()
+            assert c.get("/api/images").json()["reussies"] == 2
+    finally:
+        main.ETAT.pop("client_maison", None)

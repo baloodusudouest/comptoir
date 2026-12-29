@@ -1,5 +1,14 @@
 # Journal des versions
 
+## 0.30.0 — 29 décembre 2026 (l'IA attend la fin de la soirée Douze points)
+### Demande du propriétaire
+- Pendant une soirée Douze points, l'écran de la télé est dessiné par le même PC : Comptoir ne lui demande plus ni image, ni contrôle.
+### Fonctionnement
+- Avant chaque image et chaque contrôle, Comptoir demande à Douze points (1.60.0 ou plus) si une soirée se joue. Oui : la file se met en pause et le dit dans Cocktails › Images ; elle repart seule dans la minute qui suit la fin. Rien n'est perdu.
+- Une image déjà partie va au bout. Douze points muet : la dernière réponse vaut dix minutes, puis la file continue.
+- La relecture d'une recette par Mistral n'utilise pas le PC : elle reste possible.
+- Jamais essayé sur la vraie installation.
+
 ## 0.29.0 — 28 décembre 2026 (lancer le PC depuis Images)
 ### Demande du propriétaire
 - Dans Cocktails › Images : lancer la génération quand le PC est allumé, 10 par 10 ou tout, dans l'ordre déjà choisi ; refaire les images peintes par une ancienne version ; contrôler les images.

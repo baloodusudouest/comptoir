@@ -4,6 +4,7 @@ rien : la soirée s'ouvre, et les présents s'ajoutent à la main.
 
 - Registre (≥ 0.16.0)      GET /externe/presents            personnes en séjour aujourd'hui
 - Douze points (≥ 1.57.0)  GET /externe/calendrier          invités de la soirée du jour
+                                                              et, depuis sa 1.60, « en_cours » : une soirée se joue
 - carnet (≥ 3.9)           GET /douze-points/personnes      prénom, nom et personne d'Immich de chaque fiche
 - carnet (≥ 2.33)          POST /gazette/personnes/{id}/fiche/pepites   une anecdote, après validation au bar
 - Immich                   GET /api/people/{id}/thumbnail   le portrait
@@ -37,6 +38,7 @@ class Maison:
         self._personnes: tuple[float, dict[str, dict]] | None = None
         self._portraits: dict[str, tuple[float, bytes | None]] = {}
         self._verrou = threading.Lock()
+        self._douze_vu = -1e9                   # la dernière fois que Douze points a dit « une soirée se joue »
 
     def relie(self, quoi: str) -> bool:
         return bool(getattr(self.cfg, f"{quoi}_url") and (self.cfg.immich_cle if quoi == "immich" else self.jeton))
@@ -80,6 +82,19 @@ class Maison:
         # « julien » : la source des pépites relues et validées par le propriétaire (carnet n'en connaît pas de propre à Comptoir)
         self._lire("carnet", f"{self.cfg.carnet_url}/gazette/personnes/{personne_id}/fiche/pepites", "POST",
                    json={"texte": texte, "rubrique": rubrique or "vrac", "source": "julien"})
+
+    # ------------------------------------------------------------ une soirée Douze points se joue
+    def soiree_douze_points(self) -> bool:
+        """0.30.0 : le même PC dessine alors l'écran de la télé. Douze points muet : on garde sa dernière réponse dix minutes (il redémarre
+        peut-être en pleine soirée), puis on n'attend plus."""
+        if not self.relie("douze_points"):
+            return False
+        try:
+            joue = self._lire("Douze points", f"{self.cfg.douze_points_url}/externe/calendrier").get("en_cours") is True
+        except Panne:
+            return self.maintenant() - self._douze_vu < 600
+        self._douze_vu = self.maintenant() if joue else -1e9
+        return joue
 
     # ------------------------------------------------------------ les présents du jour
     def du_jour(self) -> tuple[list[dict], list[str]]:

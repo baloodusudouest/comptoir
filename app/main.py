@@ -155,10 +155,11 @@ async def cycle(app: FastAPI):
     ETAT["images"] = Illustrateur(base, cfg.data / "illustrations",
                                   MoteurPC(cfg.images_url, cfg.images_url_secours, cfg.images_cle, ETAT.get("client_images")),
                                   _noter, maintenant, _demande_illustration,
-                                  Controleur(cfg.ollama_url, cfg.ollama_url_secours, cfg.ollama_modele, ETAT.get("client_ollama")))
-    ETAT["images"].reprendre()                # 0.17.0 : la file laissée par l'arrêt précédent
+                                  Controleur(cfg.ollama_url, cfg.ollama_url_secours, cfg.ollama_modele, ETAT.get("client_ollama")),
+                                  occupe=lambda: ETAT["maison"].soiree_douze_points())
     ETAT["annonces"] = annonces.Annonces(cfg.ha_url, cfg.ha_cle, ETAT.get("client_ha"))
     ETAT["maison"] = presents.Maison(cfg, maison.jeton_a_envoyer(), ETAT.get("client_maison"))
+    ETAT["images"].reprendre()                # 0.17.0 : la file laissée par l'arrêt précédent ; 0.30.0 : après la maison, à qui elle demande
     ETAT["presents_lus"] = {"le": 0.0, "pannes": []}
     ETAT["soirees"] = soiree.Soirees(base, au_reglement=_commandes_reglees)
     ETAT["soirees"].amorcer()
@@ -1823,7 +1824,7 @@ TEXTES_SOURCES = {
                "ecrit": "Une pépite par anecdote que tu valides dans À traiter. Rien ne part tout seul.", "reglage": "MAISON_JETON"},
     "registre": {"role": "Propose les personnes en séjour quand une soirée s'ouvre.",
                  "lit": "Le nom des personnes à la maison aujourd'hui.", "ecrit": "Rien.", "reglage": "MAISON_JETON"},
-    "douze-points": {"role": "Propose les invités de la soirée Douze points du jour.",
+    "douze-points": {"role": "Propose les invités de la soirée Douze points du jour, et met en pause l'IA du PC pendant qu'elle se joue.",
                      "lit": "La date des soirées et le prénom des invités.", "ecrit": "Rien.", "reglage": "MAISON_JETON"},
     "immich": {"role": "Donne le portrait des présents. Sans lui, une initiale.",
                "lit": "La vignette du visage des personnes présentes.", "ecrit": "Rien.", "reglage": "COMPTOIR_IMMICH_CLE"},

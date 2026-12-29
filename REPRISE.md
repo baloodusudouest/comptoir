@@ -2,6 +2,8 @@
 
 À lire en premier ; mis à jour dans le même commit que le code.
 
+> **0.32.0 (29/12/2026)** : `calcul._debloque` : gain d'un ingrédient ajouté seul, avec les règles de `Bar.acceptes` (famille, équivalences) ; écarté si ses recettes sont toutes dans celles d'un mieux placé ; `DEBLOQUE_MAX` 15, `AuBar.svelte` en montre 3 puis tout. Jamais essayé sur la vraie installation.
+>
 > **0.31.0 (29/12/2026)** : le ticket sort de la caisse (`src/invites/Invites.svelte`, `encaisser` et `imprimer`). Le snippet `ticket` sert deux fois : la copie en petit dans `.sortie` (cachée aux lecteurs d'écran, sans `aria-label` ni `h1`) et le vrai dans le formulaire ; `.papier` réunit ticket et coupon. La copie a la largeur finale, réduite par `scale` : changer la largeur du formulaire, c'est changer aussi `.sortie .papier`. `phase` : 'part', 'sort', 'arrache', '' (fini). Après chaque attente, vérifier `mien !== tour`. L'essai lit la scène depuis la page (`TEMOIN`), le détachement est trop court pour Playwright. Jamais essayé sur la vraie installation.
 >
 > **0.30.1 (29/12/2026)** : la confirmation de `LancerImages.svelte` s'efface quand la file est vide.

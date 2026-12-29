@@ -7,9 +7,9 @@ sont toujours présents. Une ligne facultative (garniture) ne compte pas. Un ing
 """
 from __future__ import annotations
 
-from collections import Counter
-
 from .ingredients import Arbre
+
+DEBLOQUE_MAX = 15          # trois montrés, douze de plus une fois déplié (AuBar.svelte)
 
 
 class Bar:
@@ -62,11 +62,26 @@ def calculer(bar: Bar, recettes: dict[int, list[dict]]) -> dict:
             faisables.append(rid)
         elif len(m) <= 2:
             presque.append({"recette": rid, "manque": [{"ingredient": l["ingredient"], "nom": nom_dans_phrase(l)} for l in m]})
-    # Bouteille qui débloque le plus : pour chaque ingrédient absent, les recettes qui deviennent faisables s'il arrive.
-    gains: Counter = Counter()
-    for p in presque:
-        ids = {x["ingredient"] for x in p["manque"]}
-        if len(ids) == 1 and None not in ids:
-            gains[next(iter(ids))] += 1
-    debloque = [{"ingredient": i, "nom": bar.arbre.noeuds[i].nom, "recettes": n} for i, n in gains.most_common(3) if i in bar.arbre.noeuds]
-    return {"faisables": faisables, "presque": presque, "debloque": debloque}
+    return {"faisables": faisables, "presque": presque, "debloque": _debloque(bar, presque)}
+
+
+def _debloque(bar: Bar, presque: list[dict]) -> list[dict]:
+    """Ce qui, ajouté SEUL au bar, rend le plus de recettes faisables (0.32.0 : mêmes règles que `satisfait`).
+
+    Un rhum blanc compte aussi pour les recettes qui demandent « rhum ». Un ingrédient qui n'apporte rien de plus
+    qu'un autre mieux placé (« rhum » derrière « rhum blanc ») n'est pas proposé."""
+    voulus = [{x["ingredient"] for x in p["manque"]} for p in presque]
+    noeuds = bar.arbre.noeuds
+    candidats = {i for v in voulus for i in v if i in noeuds}
+    acceptes = {i: bar.acceptes(i) & candidats for i in candidats}
+    gains: dict[str, set[int]] = {}
+    for p, v in zip(presque, voulus):
+        for i in set.intersection(*(acceptes.get(x, set()) for x in v)):
+            gains.setdefault(i, set()).add(p["recette"])
+    gardes: list[str] = []
+    for i in sorted(gains, key=lambda i: (-len(gains[i]), noeuds[i].niveau == "variante", noeuds[i].nom)):
+        if not any(gains[i] <= gains[g] for g in gardes):
+            gardes.append(i)
+        if len(gardes) == DEBLOQUE_MAX:
+            break
+    return [{"ingredient": i, "nom": noeuds[i].nom, "recettes": len(gains[i])} for i in gardes]

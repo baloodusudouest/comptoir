@@ -1,5 +1,15 @@
 # Journal des versions
 
+## 0.32.0 — 29 décembre 2026 (les bouteilles qui débloquent le plus)
+### Demande du propriétaire
+- Au bar : montrer les 3 bouteilles qui permettent le plus de cocktails, et déplier la liste pour en voir 12 de plus.
+### Écran
+- « En voir 12 de plus » sous les trois premières, puis « Replier ». Sur iPhone, un nom long ne dépasse plus du cadre.
+### Corrigé
+- Le compte ne regardait que l'ingrédient écrit dans la recette. Une variante compte maintenant aussi pour sa famille (un rhum blanc sert aux recettes qui demandent « rhum »), et une équivalence validée compte aussi. Le nombre annoncé est celui des cocktails vraiment gagnés avec cette seule bouteille.
+- Un ingrédient qui n'apporte rien de plus qu'un autre mieux placé n'est plus proposé.
+- Jamais essayé sur la vraie installation.
+
 ## 0.31.0 — 29 décembre 2026 (le ticket sort de la caisse)
 ### Demande du propriétaire
 - À la caisse, le ticket doit sortir de la machine, être détaché, puis affiché en grand.

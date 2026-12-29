@@ -4,6 +4,8 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 
 from app import main
+from app.calcul import Bar, calculer
+from app.ingredients import Arbre
 from tools.fabrique import livre_deux_colonnes, livre_drm, livre_sans_reperes, livre_scriptorium
 
 
@@ -243,6 +245,33 @@ def test_bar_faisables_presque_et_deblocage(client):
     assert ids["Virgin Mojito"] in d["faisables"]
     assert par_titre(client)["Virgin Mojito"]["sans_alcool"] is True
     assert par_titre(client)["Daïquiri de la maison"]["sans_alcool"] is False
+
+
+def _recettes(*demandes):
+    return {n: [{"ingredient": i, "facultatif": False, "nom": i, "texte": i} for i in d] for n, d in enumerate(demandes)}
+
+
+def test_la_bouteille_qui_debloque_le_plus_suit_les_regles_du_bar():
+    """0.32.0 : une variante compte pour sa famille, une équivalence aussi ; ce qui n'apporte rien de plus n'est pas proposé ;
+    et chaque nombre annoncé est vrai : le bar, avec cette seule bouteille en plus, fait bien autant de cocktails de plus."""
+    arbre = Arbre()
+    r = _recettes(["rhum"], ["rhum"], ["rhum-blanc"], ["rhum-ambre"], ["rhum", "rhum-blanc"], ["rhum-blanc", "menthe"],
+                  ["gin"], ["gin"], ["gin"], ["menthe"], ["inconnu"], ["menthe", "inconnu"])
+    d = calculer(Bar(arbre, set(), []), r)["debloque"]
+    assert [(x["ingredient"], x["recettes"]) for x in d] == [("rhum-blanc", 4), ("gin", 3), ("rhum-ambre", 3), ("menthe", 1)]
+    egal = Bar(arbre, set(), [("rhum-ambre", "rhum-blanc")])
+    assert calculer(egal, r)["debloque"][0]["recettes"] == 5
+    for bar in (Bar(arbre, set(), []), egal):
+        avant = len(calculer(bar, r)["faisables"])
+        for x in calculer(bar, r)["debloque"]:
+            plus = Bar(arbre, {x["ingredient"]}, [("rhum-ambre", "rhum-blanc")] if bar is egal else [])
+            assert len(calculer(plus, r)["faisables"]) - avant == x["recettes"]
+
+
+def test_quinze_bouteilles_au_plus():
+    arbre = Arbre()
+    familles = [i for i, n in arbre.noeuds.items() if n.niveau == "famille" and not n.toujours_la][:20]
+    assert len(calculer(Bar(arbre, set(), []), _recettes(*([f] for f in familles)))["debloque"]) == 15
 
 
 def test_famille_acceptee_par_une_variante_et_equivalence(client):

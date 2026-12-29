@@ -99,6 +99,30 @@ def test_au_bar(navigateur, adresse, taille):
 
 
 @pytest.mark.parametrize("taille", TAILLES)
+def test_trois_bouteilles_puis_douze_de_plus(navigateur, adresse, taille):
+    """0.32.0 : les trois meilleures, et douze de plus une fois déplié."""
+    page, erreurs = ouvrir(navigateur, adresse, taille)
+    donnees = page.evaluate("fetch('/api/recettes').then((r) => r.json())")
+    donnees["debloque"] = [{"ingredient": f"i{n}", "nom": f"Bouteille au nom un peu long {n}", "recettes": 60 - n} for n in range(15)]
+    page.route("**/api/recettes", lambda r: r.fulfill(json=donnees))
+    page.reload()
+    bloc = page.get_by_role("region", name="Une bouteille pour en débloquer le plus")
+    bloc.get_by_role("button", name="En voir 12 de plus").wait_for()
+    assert bloc.get_by_role("listitem").count() == 3
+    bloc.get_by_role("button", name="En voir 12 de plus").click()
+    assert bloc.get_by_role("listitem").count() == 15
+    sans_debordement(page)
+    cadre, ligne = bloc.bounding_box(), bloc.get_by_role("listitem").last.bounding_box()
+    assert ligne["x"] + ligne["width"] <= cadre["x"] + cadre["width"]              # un nom long ne pousse pas la ligne hors du cadre
+    page.wait_for_timeout(300)
+    if os.environ.get("COMPTOIR_CAPTURES"):
+        page.screenshot(path=f"{os.environ['COMPTOIR_CAPTURES']}/bouteilles-{taille}.png", full_page=True)
+    bloc.get_by_role("button", name="Replier").click()
+    assert bloc.get_by_role("listitem").count() == 3
+    assert erreurs == []
+
+
+@pytest.mark.parametrize("taille", TAILLES)
 def test_fiche_page_du_livre_et_preparer(navigateur, adresse, taille):
     page, erreurs = ouvrir(navigateur, adresse, taille)
     page.goto(adresse + "/#/cocktails")

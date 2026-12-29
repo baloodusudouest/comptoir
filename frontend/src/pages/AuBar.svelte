@@ -5,6 +5,7 @@
   import Heart from '@lucide/svelte/icons/heart'
   import Leaf from '@lucide/svelte/icons/leaf'
   import MapPin from '@lucide/svelte/icons/map-pin'
+  import ChevronDown from '@lucide/svelte/icons/chevron-down'
   import Check from '@lucide/svelte/icons/check'
   import { api } from '$lib/api.js'
   import { etat, recharger, nomsLieux, nomContient, vues } from '$lib/donnees.svelte.js'
@@ -21,6 +22,9 @@
   let sansAlcool = $state(false)
   let base = $state('')
   let ajout = $state('')
+  const PREMIERES = 3                      // les bouteilles qui débloquent le plus ; le serveur en donne douze de plus
+  let toutesBouteilles = $state(false)
+  const bouteilles = $derived(toutesBouteilles ? etat.debloque : etat.debloque.slice(0, PREMIERES))
 
   function garde(r) {
     if (favoris && !r.favori) return false
@@ -90,9 +94,9 @@
 
 {#if etat.debloque.length}
   <section aria-label="Une bouteille pour en débloquer le plus" class="mb-10">
-    <Repliable titre="Une bouteille pour en débloquer le plus" nombre={etat.debloque.length}>
-    <ul class="grid gap-2 sm:grid-cols-3">
-      {#each etat.debloque as d (d.ingredient)}
+    <Repliable titre="Une bouteille pour en débloquer le plus" nombre={bouteilles.length} seuil={Infinity}>
+    <ul id="bouteilles" class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+      {#each bouteilles as d (d.ingredient)}
         <li class="flex items-center justify-between gap-3 rounded-xl bg-secondary/60 px-4 py-3">
           <span class="min-w-0">
             <span class="block truncate font-medium">{d.nom}</span>
@@ -104,6 +108,12 @@
         </li>
       {/each}
     </ul>
+    {#if etat.debloque.length > PREMIERES}
+      <Button variant="ghost" size="sm" class="mt-2 w-full border-transparent" aria-expanded={toutesBouteilles} aria-controls="bouteilles" onclick={() => (toutesBouteilles = !toutesBouteilles)}>
+        <ChevronDown class={['size-4 transition-transform', toutesBouteilles && 'rotate-180']} aria-hidden="true" />
+        {toutesBouteilles ? 'Replier' : `En voir ${etat.debloque.length - PREMIERES} de plus`}
+      </Button>
+    {/if}
     </Repliable>
   </section>
 {/if}

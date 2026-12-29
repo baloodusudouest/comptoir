@@ -337,6 +337,44 @@ def test_le_ticket_sort_de_la_caisse(bar, navigateur, taille):
     assert erreurs == []
 
 
+@pytest.mark.parametrize("taille", ("couchee", "iphone"))
+def test_plus_d_attente_apres_un_clic(bar, navigateur, taille):
+    """0.33.0 : les listes sont lues d'avance ; page rechargée, le dernier écran revient sans attendre le serveur."""
+    soiree = bar.post("/api/soiree", json={"ouverte": True}).json()
+    page = navigateur.new_page(viewport=dict(zip(("width", "height"), TAILLES[taille])))
+    erreurs, lues = [], []
+    page.on("pageerror", lambda e: erreurs.append(str(e)))
+    page.on("requestfinished", lambda r: lues.append(r.url.split("/")[-1]))
+    page.goto(f"{bar.base_url}/invites/{soiree['jeton' if taille == 'iphone' else 'tablette']}")
+    anonyme(page)
+    page.locator(".envies a").first.wait_for()
+    for _ in range(50):
+        if sum(x.startswith("cocktails?") for x in lues) >= 8:
+            break
+        page.wait_for_timeout(100)
+    assert lues.count("etat") == 1 and sum(x.startswith("cocktails?") for x in lues) == 8       # une fois chacune
+    page.route("**/cocktails?*", lambda r: r.abort())                            # le serveur ne répondrait plus : la liste est déjà là
+    page.get_by_role("link", name="Passer un bon moment").click()
+    page.locator(".cocktails li").first.wait_for(timeout=1000)
+    page.get_by_role("button", name="Changer d'envie").click()
+    page.unroute("**/cocktails?*")
+    page.get_by_role("link", name="Me taper les hôtes").wait_for()
+
+    retenues = []
+    page.route("**/etat", lambda r: retenues.append(r))                          # serveur lent
+    page.reload()
+    page.get_by_role("heading", name="Ce soir, j'ai envie de" if taille == "iphone" else "Qui es-tu ?").wait_for(timeout=3000)
+    assert page.get_by_text("On rince les verres").count() == 0
+    bar.post("/api/soiree", json={"ouverte": False})                             # fermé entre-temps : la vraie réponse gagne
+    for _ in range(30):
+        if retenues:
+            break
+        page.wait_for_timeout(100)
+    retenues[0].continue_()
+    page.get_by_role("heading", name="Le bar est fermé").wait_for()
+    assert erreurs == []
+
+
 def test_sans_animation_le_ticket_est_la_tout_de_suite(bar, navigateur):
     soiree = bar.post("/api/soiree", json={"ouverte": True}).json()
     page = navigateur.new_page(viewport={"width": 390, "height": 844}, reduced_motion="reduce")

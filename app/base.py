@@ -264,6 +264,9 @@ def instant_precis() -> str:
     return datetime.now().astimezone().isoformat(timespec="microseconds")
 
 
+TABLES_DU_BAR = ("livre", "recette", "ligne", "bar", "equivalence", "favori", "lieu_recette")
+
+
 class Base:
     def __init__(self, data: Path):
         self.data = data
@@ -284,7 +287,33 @@ class Base:
             self._cnx.execute("""INSERT INTO image_traitee (recette_id, titre, nom, secondes, le)
                 SELECT min(r.id), r.titre, i.nom, i.secondes, CAST(strftime('%s', i.faite_le) AS REAL)
                 FROM illustration i JOIN recette r ON r.illustration = i.nom GROUP BY i.nom ORDER BY i.faite_le""")
+        # 0.33.0 : un numéro qui avance dès que change ce dont dépend « ce que le bar permet », quel que soit l'endroit du code
+        # qui écrit (déclencheurs de SQLite, propres à cette connexion : rien n'est ajouté au fichier de la base)
+        self._cnx.execute("PRAGMA temp_store = MEMORY")
+        self._cnx.execute("CREATE TEMP TABLE revision_bar (n INTEGER NOT NULL)")
+        self._cnx.execute("INSERT INTO revision_bar VALUES (0)")
+        for table in TABLES_DU_BAR:
+            for geste in ("INSERT", "UPDATE", "DELETE"):
+                self._cnx.execute(f"CREATE TEMP TRIGGER rev_{table}_{geste} AFTER {geste} ON main.{table} "
+                                  "BEGIN UPDATE revision_bar SET n = n + 1; END")
         self._cnx.commit()
+        self._memo: dict[str, tuple] = {}
+
+    def memo(self, nom: str, avec: tuple, calcul):
+        """Le résultat de `calcul()`, refait seulement si le bar, les recettes ou les objets `avec` ont changé.
+
+        Ne jamais modifier ce qu'il rend : tout le monde reçoit le même objet. Le verrou de la base est gardé pendant le calcul :
+        dix invités qui arrivent ensemble ne calculent qu'une fois, et rien ne change en cours de lecture."""
+        with self._verrou:
+            if self._cnx.in_transaction:           # au milieu d'une écriture, qui peut encore être annulée : rien n'est gardé
+                return calcul()
+            n = self.un("SELECT n FROM revision_bar")["n"]
+            garde = self._memo.get(nom)
+            if garde and garde[0] == n and len(garde[1]) == len(avec) and all(x is y for x, y in zip(garde[1], avec)):
+                return garde[2]
+            res = calcul()
+            self._memo[nom] = n, avec, res
+            return res
 
     def lire(self, sql: str, *args) -> list[dict]:
         with self._verrou:

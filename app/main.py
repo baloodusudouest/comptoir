@@ -164,6 +164,7 @@ async def cycle(app: FastAPI):
     ETAT["soirees"] = soiree.Soirees(base, au_reglement=_commandes_reglees)
     ETAT["soirees"].amorcer()
     ETAT["soirees"].purger()
+    _preparer_la_carte()
     if cfg.travail_auto:
         travail.demarrer()
     maison.TACHES.declarer(TACHE_IMPORT, type="demande")
@@ -357,7 +358,8 @@ def _bar() -> Bar:
 
 
 def _calcul() -> dict:
-    return calculer(_bar(), _lignes_par_recette())
+    """Gardé d'une demande à l'autre (0.33.0) : à lire, jamais à modifier."""
+    return B().memo("calcul", (ETAT["arbre"],), lambda: calculer(_bar(), _lignes_par_recette()))
 
 
 def _compte_a_traiter() -> int:
@@ -2132,9 +2134,25 @@ def _destinations() -> dict[int, dict]:
 
 
 def _cartes_invites() -> dict[int, dict]:
+    """0.33.0 : chaque geste d'un invité en a besoin ; gardé tant que rien n'a changé au bar ni dans les livres. Jamais à modifier."""
+    return B().memo("cartes", (ETAT["arbre"], ETAT["lieux"].lieux), _calculer_cartes_invites)
+
+
+def _preparer_la_carte() -> None:
+    """Fait d'avance, à part : le premier invité n'attend pas le calcul."""
+    def faire():
+        try:
+            _cartes_invites()
+        except Exception as exc:                              # noqa: BLE001 — base fermée entre-temps : la demande suivante calculera
+            log.info("carte des invités pas préparée (%s)", exc.__class__.__name__)
+    if ETAT["cfg"].travail_auto:
+        threading.Thread(target=faire, daemon=True, name="carte-invites").start()
+
+
+def _calculer_cartes_invites() -> dict[int, dict]:
     """Les cocktails montrables : faisables avec le bar du moment, et sans question en suspens sur leur lecture."""
     lignes = _lignes_par_recette()
-    faisables = set(calculer(_bar(), lignes)["faisables"])
+    faisables = set(_calcul()["faisables"])
     favoris = {f["recette_id"] for f in B().lire("SELECT recette_id FROM favori")}
     destinations = _destinations()
     res = {}
@@ -2478,6 +2496,7 @@ def ha_ouvrir_soiree(request: Request, corps: dict = Body(...)):
         raise HTTPException(400, "Motif inconnu.")
     if R().get("ouverture_auto") and S().ouvrir_seule(motif):
         _noter("soiree", f"Soirée ouverte par Home Assistant : {MOTIFS_OUVERTURE[motif]}.")
+        _preparer_la_carte()
         _chercher_presents()
     else:
         _chercher_presents(3600)                              # un séjour dure : les arrivées du jour s'ajoutent toutes les heures
@@ -2495,6 +2514,7 @@ def changer_soiree(corps: dict = Body(...)):
     if corps.get("ouverte") is True:
         S().ouvrir()
         if not avant:
+            _preparer_la_carte()
             ETAT["presents_lus"] = {"le": 0.0, "pannes": []}
             _chercher_presents()
             _noter("soiree", "Soirée ouverte : la carte des invités est accessible.")
@@ -2592,7 +2612,9 @@ def interface(chemin: str):
     statique: Path = ETAT["cfg"].static
     fichier = (statique / chemin).resolve() if chemin else None
     if fichier and fichier.is_file() and statique.resolve() in fichier.parents:
-        return FileResponse(fichier)
+        # 0.33.0 : un fichier de assets/ porte son empreinte dans son nom, il ne change jamais : le téléphone ne le redemande plus
+        jamais = fichier.parent == (statique / "assets").resolve()
+        return FileResponse(fichier, headers={"Cache-Control": "public, max-age=31536000, immutable"} if jamais else None)
     index = statique / "index.html"
     if index.is_file():
         return FileResponse(index, headers={"Cache-Control": "no-cache"})

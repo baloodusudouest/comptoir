@@ -502,3 +502,66 @@ def test_logo_refuse_ce_qui_n_est_pas_une_image(bar):
     assert bar.post("/api/logo", content=b"x" * (main.LOGO_MAX + 1)).status_code == 413
     assert bar.get("/api/logo").content == avant                                         # l'ancien logo reste en place
     assert bar.post("/api/logo", content=_png(format="JPEG")).status_code == 200
+
+
+# ------------------------------------------------------------------ 0.33.0 : la carte gardée en mémoire
+
+def test_la_carte_n_est_calculee_qu_une_fois_et_suit_chaque_changement(client, monkeypatch):
+    remplir()
+    s = client.post("/api/soiree", json={"ouverte": True}).json()
+    u = f"/invites/{s['tablette']}"
+    comptes = []
+    vrai = main._calculer_cartes_invites
+    monkeypatch.setattr(main, "_calculer_cartes_invites", lambda: (comptes.append(1), vrai())[1])
+    base = main.B()
+    base.ecrire("UPDATE recette SET note = note")                                # repart d'une carte à calculer
+
+    def noms():
+        client.get(f"{u}/etat")
+        return {c["titre"] for c in main._cartes_invites().values()}
+    avant = noms()
+    k = client.get(f"{u}/cocktails?envie=moment").json()["cocktails"][0]
+    assert client.post(f"{u}/prix", json={"recette": k["id"], "envie": k["envie"], "tirage": "abcdefgh12"}).status_code == 200
+    assert client.post(f"{u}/commandes", json={"recette": k["id"], "envie": k["envie"], "tirage": "abcdefgh12"}).status_code == 201
+    assert len(comptes) == 1 and "Escale au Mexique" in avant                    # accueil, liste, prix, commande : un seul calcul
+
+    client.post("/api/bar", json={"ingredient": "tequila", "present": False})
+    assert "Escale au Mexique" not in noms()
+    client.post("/api/bar", json={"ingredient": "tequila", "present": True})
+    assert noms() == avant
+    rid = base.un("SELECT id FROM recette WHERE titre = 'Cap Cuba'")["id"]
+    client.post(f"/api/recettes/{rid}/favori", json={"favori": True})
+    assert main._cartes_invites()[rid]["favori"] is True
+    base.ecrire("UPDATE recette SET illustration = 'abc-1' WHERE id = ?", rid)
+    assert main._cartes_invites()[rid]["image"] == "abc-1"
+    base.ecrire("DELETE FROM lieu_recette WHERE recette_id = ?", rid)
+    assert main._cartes_invites()[rid]["destination"] is None
+    client.post(f"/api/recettes/{rid}/ignorer")
+    assert "Cap Cuba" not in noms()
+    livre = base.un("SELECT id FROM livre WHERE titre = 'Carte du port'")["id"]
+    base.ecrire("DELETE FROM livre WHERE id = ?", livre)                         # recettes effacées en cascade
+    assert not noms() & avant
+
+
+def test_une_ecriture_annulee_ne_laisse_rien_en_memoire(client):
+    remplir()
+    base = main.B()
+    avant = set(main._cartes_invites())
+    with pytest.raises(RuntimeError):
+        with base.transaction() as cnx:
+            cnx.execute("DELETE FROM bar")
+            assert not main._cartes_invites()
+            raise RuntimeError
+    assert set(main._cartes_invites()) == avant
+    base.ecrire("DELETE FROM bar WHERE ingredient = 'tequila'")
+    assert set(main._cartes_invites()) < avant
+
+
+def test_un_fichier_a_empreinte_est_garde_par_le_telephone(client, tmp_path):
+    from dataclasses import replace
+    (tmp_path / "statique" / "assets").mkdir(parents=True)
+    (tmp_path / "statique" / "assets" / "invites-abc.js").write_text("1")
+    (tmp_path / "statique" / "icone.svg").write_text("<svg/>")
+    main.ETAT["cfg"] = replace(main.ETAT["cfg"], static=tmp_path / "statique")
+    assert "immutable" in client.get("/assets/invites-abc.js").headers["cache-control"]
+    assert "immutable" not in client.get("/icone.svg").headers.get("cache-control", "")

@@ -2,6 +2,8 @@
 
 À lire en premier ; mis à jour dans le même commit que le code.
 
+> **0.33.0 (29/12/2026)** : `Base.memo(nom, avec, calcul)` garde `_calcul()` et `_cartes_invites()` tant que `revision_bar` n'avance pas (déclencheurs TEMP de SQLite sur `TABLES_DU_BAR` ; une table de plus dont dépend la carte s'ajoute là). Ce qu'il rend est partagé : ne jamais le modifier. Rien n'est gardé au milieu d'une transaction. Page des invités : `demander()` garde les listes 2 min (promesses), `preparer()` les lit d'avance, `window.premierEtat` (script de `invites.html`) lance `/etat` avant le programme, `reprendreEtat()` remet le dernier état (sessionStorage). `assets/` en cache immuable. Jamais essayé sur la vraie installation.
+>
 > **0.32.0 (29/12/2026)** : `calcul._debloque` : gain d'un ingrédient ajouté seul, avec les règles de `Bar.acceptes` (famille, équivalences) ; écarté si ses recettes sont toutes dans celles d'un mieux placé ; `DEBLOQUE_MAX` 15, `AuBar.svelte` en montre 3 puis tout. Jamais essayé sur la vraie installation.
 >
 > **0.31.0 (29/12/2026)** : le ticket sort de la caisse (`src/invites/Invites.svelte`, `encaisser` et `imprimer`). Le snippet `ticket` sert deux fois : la copie en petit dans `.sortie` (cachée aux lecteurs d'écran, sans `aria-label` ni `h1`) et le vrai dans le formulaire ; `.papier` réunit ticket et coupon. La copie a la largeur finale, réduite par `scale` : changer la largeur du formulaire, c'est changer aussi `.sortie .papier`. `phase` : 'part', 'sort', 'arrache', '' (fini). Après chaque attente, vérifier `mien !== tour`. L'essai lit la scène depuis la page (`TEMOIN`), le détachement est trop court pour Playwright. Jamais essayé sur la vraie installation.

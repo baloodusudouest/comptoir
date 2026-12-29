@@ -1,5 +1,18 @@
 # Journal des versions
 
+## 0.33.0 — 29 décembre 2026 (la carte des invités, plus rapide)
+### Demande du propriétaire
+- L'écran « On rince les verres… » revenait trop souvent, et chaque clic faisait attendre.
+### Cause
+- À chaque clic d'un invité, Comptoir relisait toute la collection et recalculait tout ce que le bar permet ; à l'ouverture, deux fois.
+### Vitesse
+- Le calcul est gardé tant que ni le bar, ni les livres, ni les favoris ne changent, et préparé au démarrage et à l'ouverture d'une soirée. Essai à 3000 cocktails : 3 à 5 ms par clic au lieu de 98.
+- Les cocktails de chaque envie sont lus d'avance pendant que l'invité choisit : la liste s'affiche sans écran d'attente.
+- L'état du bar est demandé dès l'ouverture, sans attendre le reste de la page. Page rechargée : le dernier écran revient tout de suite, puis se met à jour.
+- Le téléphone garde les fichiers de la page et les polices au lieu de les redemander.
+- La tuile de l'Anneau et « Mon bar » profitent du même calcul gardé.
+- Jamais essayé sur la vraie installation.
+
 ## 0.32.0 — 29 décembre 2026 (les bouteilles qui débloquent le plus)
 ### Demande du propriétaire
 - Au bar : montrer les 3 bouteilles qui permettent le plus de cocktails, et déplier la liste pour en voir 12 de plus.

@@ -113,7 +113,9 @@
   async function appel(chemin, corps) {
     let r
     try {
-      r = await fetch(`/invites/${encodeURIComponent(jeton)}/${chemin}`, corps && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) })
+      const deja = chemin === 'etat' && window.premierEtat
+      if (deja) window.premierEtat = null
+      r = await (deja || fetch(`/invites/${encodeURIComponent(jeton)}/${chemin}`, corps && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) }))
       coupe = false
     } catch {
       coupe = true
@@ -128,33 +130,70 @@
   async function entrer() {
     try {
       etat = await appel('etat')
+      try { sessionStorage.setItem(CLE_ETAT, JSON.stringify({ ...etat, commande: null })) } catch { /* navigation privée */ }
       retrouver()
       ferme = false
       if (!commande && etat.commande) commande = etat.commande
+      preparer()
     } catch { /* fermé ou coupé : l'écran le dit */ }
+  }
+
+  // 0.33.0 : page rechargée, le dernier écran connu revient tout de suite ; la vraie réponse le remplace dès qu'elle arrive
+  const CLE_ETAT = `etat-${jeton}`
+  function reprendreEtat() {
+    try { const e = JSON.parse(sessionStorage.getItem(CLE_ETAT)); if (Array.isArray(e?.envies) && Array.isArray(e.presents)) { etat = e; retrouver() } } catch { /* rien de gardé */ }
+  }
+
+  // 0.33.0 : les cocktails de chaque envie sont lus d'avance, l'un après l'autre, pendant que l'invité choisit
+  const FRAIS_MS = 120000
+  const gardees = new Map()               // « fort/0 » → { le, liste } ; la liste est une promesse : un clic trop rapide prend la demande déjà partie
+  function demander(envie, tour) {
+    const cle = `${envie}/${tour}`
+    const deja = gardees.get(cle)
+    if (deja && Date.now() - deja.le < FRAIS_MS) return deja
+    const neuve = { le: Date.now(), prete: null, liste: null }
+    neuve.liste = appel(`cocktails?envie=${envie}&tour=${tour}`).then((d) => (neuve.prete = { envie, tour, ...d }))
+    neuve.liste.catch(() => { if (gardees.get(cle) === neuve) gardees.delete(cle) })
+    gardees.set(cle, neuve)
+    return neuve
+  }
+  let enAvance = false
+  async function preparer() {
+    if (enAvance) return
+    enAvance = true
+    try { for (const e of etat.envies) await demander(e.id, 0).liste } catch { /* le clic redemandera */ }
+    enAvance = false
   }
 
   function lireAdresse() {
     const [envie, id] = location.hash.slice(1).split('/')
     return ALLURE[envie] ? { envie, id: /^\d+$/.test(id ?? '') ? Number(id) : 0 } : { envie: '', id: 0 }
   }
-  async function suivreAdresse() {
+  let pas = 0
+  async function suivreAdresse(ouverture) {      // `true` à l'ouverture : l'état du bar vient d'être demandé ; sinon, l'événement du navigateur
+    const mien = ++pas
     route = lireAdresse()
     erreur = ''
     if (route.envie && liste?.envie !== route.envie) await lire(route.envie, 0)
+    if (mien !== pas) return              // un autre clic est passé devant pendant la lecture
     if (route.id && !liste?.cocktails.some((k) => k.id === route.id)) location.replace('#' + route.envie)   // un ticket gardé en favori
     tour++
     ecran = phase = ''
-    if (!route.envie) { liste = null; if (tablette || etat?.apercu) oublierLesPrix(); entrer() }
+    if (!route.envie) { liste = null; if (tablette || etat?.apercu) oublierLesPrix(); if (ouverture !== true) entrer() }
     await tick()
     window.scrollTo(0, 0)
     titre?.focus({ preventScroll: true })
     if (k && !tires[k.id]) encaisser(k)
   }
   async function lire(envie, tour) {
-    liste = null
-    try { liste = { envie, tour, ...(await appel(`cocktails?envie=${envie}&tour=${tour}`)) } }
-    catch (e) { erreur = e.message; liste = { envie, tour, cocktails: [], autres: false } }
+    const voulue = demander(envie, tour)
+    liste = voulue.prete                  // déjà lue : aucun écran d'attente
+    try {
+      const lue = await voulue.liste
+      if (route.envie !== envie) return   // reparti ailleurs entre-temps
+      liste = lue
+      if (lue.autres) demander(envie, tour + 1)
+    } catch (e) { erreur = e.message; liste = { envie, tour, cocktails: [], autres: false } }
   }
   const accueil = () => { if (!tablette) window.scrollTo(0, 0); if (location.hash) location.hash = '' ; else suivreAdresse() }
 
@@ -165,13 +204,14 @@
       const { id } = await appel('commandes', { recette: k.id, envie: k.envie, rang: tires[k.id].rang, tirage, prenom, present: moi ? moi.code : null, anecdote: aEcrire ? histoire : null })
       if (!tablette && !etat.apercu) { try { localStorage.setItem('prenom', prenom) } catch { /* navigation privée */ } }
       commande = { id, titre: k.nom, prix, etat: 'attente' }
+      gardees.clear()                     // la troisième commande change la carte : verre d'eau conseillé
       histoire = ''
       if (tablette) prenom = ''
       history.replaceState(null, '', '#')
       route = { envie: '', id: 0 }
       window.scrollTo(0, 0)
       if (tablette) setTimeout(() => { if (commande?.id === id) terminer() }, APRES_COMMANDE_MS)
-    } catch (e) { erreur = e.message }
+    } catch (e) { erreur = e.message; gardees.clear() }
     envoi = false
   }
   function terminer() { if (tablette) moi = null; commande = null; liste = null; oublierLesPrix(); entrer() }
@@ -196,7 +236,10 @@
   }
 
   onMount(() => {
-    entrer().then(suivreAdresse)
+    reprendreEtat()
+    const lu = entrer()
+    if (etat) suivreAdresse(true)
+    else lu.then(() => suivreAdresse(true))
     const suivi = setInterval(suivreCommande, 4000)
     const reveil = setInterval(() => { if (ferme || coupe || !etat) entrer() }, 15000)
     let repos

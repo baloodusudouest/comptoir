@@ -23,13 +23,20 @@
     message = erreur = ''
     try {
       const r = await api.post(chemin, corps)
-      message = chemin.endsWith('controler') ? `${r.ajoutees} ${r.ajoutees > 1 ? 'images' : 'image'} à contrôler.` : bilanLot(r)
+      message = chemin.endsWith('controler') ? `${r.ajoutees} ${r.ajoutees > 1 ? 'images envoyées' : 'image envoyée'} au contrôle.` : bilanLot(r)
       await Promise.all([lire(), onlance()])
     } catch (e) { erreur = e.message }
     envoi = false
   }
   onMount(async () => { try { pc = await api.get('/api/images/pc') } catch { /* le voyant manque, les boutons marchent */ } })
   $effect(() => { avecImage; occupe; lire() })      // les nombres suivent le travail du PC
+
+  // la confirmation d'un clic s'efface quand le PC a tout fini : sinon elle contredit les nombres au-dessus
+  let avant = 0
+  $effect(() => {
+    if (avant && !occupe) message = ''
+    avant = occupe
+  })
 
   let sans = $derived(b ? b.sans_image.favoris + b.sans_image.faisables + b.sans_image.autres : 0)
   let detail = $derived(b ? [[b.sans_image.favoris, 'favori', 'favoris'], [b.sans_image.faisables, 'faisable', 'faisables'], [b.sans_image.autres, 'autre', 'autres']]

@@ -1,5 +1,9 @@
 # Journal des versions
 
+## 0.30.1 — 29 décembre 2026 (confirmation qui restait)
+### Corrigé
+- Cocktails › Images : après un contrôle, « 1 image à contrôler » restait affiché sous « Aucune image à contrôler ». La confirmation dit maintenant « 1 image envoyée au contrôle » et s'efface quand le PC a fini.
+
 ## 0.30.0 — 29 décembre 2026 (l'IA attend la fin de la soirée Douze points)
 ### Demande du propriétaire
 - Pendant une soirée Douze points, l'écran de la télé est dessiné par le même PC : Comptoir ne lui demande plus ni image, ni contrôle.

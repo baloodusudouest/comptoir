@@ -841,13 +841,14 @@ def test_lancer_le_pc_depuis_images(navigateur, adresse, taille):
     bouton = lancer.get_by_role("button", name="Contrôler")
     if bouton.count():
         bouton.click()
-        lancer.get_by_text(re.compile("^\\d+ images? à contrôler\\.$")).wait_for()
+        lancer.get_by_text(re.compile("^\\d+ images? envoyées? au contrôle\\.$")).wait_for()
     lien = lancer.get_by_role("link", name=re.compile("dans À traiter$"))
     lien.wait_for(timeout=90000)
     for _ in range(180):
         if page.evaluate("async () => { const i = await (await fetch('/api/images')).json(); return !i.en_cours && !i.attente_total && !i.controle.en_cours && !i.controle.attente }"):
             break
         page.wait_for_timeout(500)
+    lancer.get_by_text(re.compile("au contrôle|à la file")).wait_for(state="detached")      # la confirmation ne reste pas
     lien.click()
     page.get_by_text(re.compile("^L'IA a vu :")).first.wait_for()
     page.wait_for_timeout(300)

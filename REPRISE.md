@@ -2,6 +2,8 @@
 
 À lire en premier ; mis à jour dans le même commit que le code.
 
+> **0.30.1 (29/12/2026)** : la confirmation de `LancerImages.svelte` s'efface quand la file est vide.
+>
 > **0.30.0 (29/12/2026)** : `Illustrateur(occupe=…)` : `Maison.soiree_douze_points()` (`en_cours` de `/externe/calendrier`, Douze points ≥ 1.60.0) avant chaque image ou contrôle ; pause `PAUSE_SOIREE`, nouvel essai toutes les `SOIREE_S`. `reprendre()` au démarrage passe après la création de `ETAT["maison"]`. Jamais essayé sur la vraie installation.
 >
 > **0.29.0 (28/12/2026)** : `LancerImages.svelte` et `GET /api/images/bilan`, `/pc`, `POST /api/images/generer` (`nombre`), `/anciennes`, `/controler`. Ordre dans `main._sans_image`. « Ancienne » (`_images_anciennes`) = la phrase d'aujourd'hui n'est plus celle gardée dans `illustration.consigne`, pour TOUTES les recettes qui partagent l'image ; pas la seule version des règles. Contrôle : `app/controle_images.py` (question et `juger`, d'après `consigne`, jamais d'après la recette), file `controle_file`, dans le même fil que le peintre (`Illustrateur._phase` : tous les contrôles, puis toutes les images `suite`, la carte change de modèle à chaque passage ; `ATTENTE_CARTE_S`). `illustration.controle` : '', bonne, a-refaire, douteuse, gardee ; douteuse = `recette.illustration` à NULL et numéros gardés dans `illustration.recettes`. La question réunit celles des sondes 3 et 6 : jamais essayée réunie. Jamais essayé sur la vraie installation.

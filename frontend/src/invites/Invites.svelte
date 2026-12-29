@@ -43,26 +43,69 @@
   function numeroNeuf() { return Array.from(crypto.getRandomValues(new Uint8Array(10)), (o) => o.toString(16).padStart(2, '0')).join('') }
   function oublierLesPrix() { tires = {}; tirage = numeroNeuf() }
 
-  // La caisse : elle s'affole sur des prix au hasard, ralentit, puis le ticket sort. Un cocktail déjà tiré garde son prix.
+  // La caisse : elle s'affole sur des prix au hasard, ralentit, puis imprime le ticket, qui se détache et vient en grand à sa place.
+  // Un cocktail déjà tiré garde son prix, sans refaire la scène. Le deuxième prix va plus vite.
   let tour = 0
+  let phase = $state('')                  // 'part' : l'ancien ticket s'en va ; 'sort' : le nouveau s'imprime ; 'arrache' : il se détache
+  let machine = $state(null), copie = $state(null), papier = $state(null)
+  const dodo = (ms) => new Promise((r) => setTimeout(r, ms))
+  async function jouer(el, images, ms, easing = 'ease-out') {
+    el?.animate(images, { duration: ms, easing, fill: 'forwards' })
+    await dodo(ms)
+  }
   async function encaisser(c, suivant = 0) {
     const mien = ++tour
+    const vite = suivant > 0
+    let depart = null
     erreur = ''
+    if (papier && !calme.matches) {
+      phase = 'part'
+      await jouer(papier, [{ transform: 'none' }, { transform: 'translateY(-115%) rotate(7deg)' }], 260, 'ease-in')
+      if (mien !== tour) return
+    }
+    phase = ''
     ecran = 'La caisse réfléchit…'
     try {
       if (!tires[c.id]) tires[c.id] = { rang: 0, ...(await appel('prix', { recette: c.id, envie: c.envie, tirage })) }
       const leurres = tires[c.id].leurres[suivant] ?? []
-      for (let n = 0; n < 17 && !calme.matches && leurres.length > 1; n++) {
+      for (let n = 0; n < (vite ? 10 : 17) && !calme.matches && leurres.length > 1; n++) {
         if (mien !== tour) return
         ecran = leurres[n % leurres.length]
-        await new Promise((r) => setTimeout(r, 55 + n * n * 0.8))
+        await dodo(55 + n * n * 0.8)
       }
       if (mien !== tour) return
       tires[c.id].rang = suivant
+      if (!calme.matches) depart = await imprimer(mien, tires[c.id].prix[suivant], vite)
     } catch (e) { if (mien === tour) erreur = e.message }
-    if (mien === tour) ecran = ''
+    if (mien !== tour) return
+    ecran = phase = ''
     await tick()
+    if (depart && papier) {               // du ticket arraché à sa place, sans saut : même point (le milieu du bas), même taille au départ
+      const f = papier.getBoundingClientRect()
+      papier.animate([{ transform: `translate(${depart.x - f.left - f.width / 2}px, ${depart.y - f.bottom}px) ${depart.pose}` }, { transform: 'none' }],
+        { duration: vite ? 380 : 560, easing: 'cubic-bezier(0.2, 0.9, 0.3, 1)' })
+    }
     titre?.focus({ preventScroll: true })
+  }
+  // Rend d'où part le ticket arraché ; rien si l'invité est parti ailleurs entre-temps
+  async function imprimer(mien, montre, vite) {
+    ecran = montre
+    phase = 'sort'
+    await tick()
+    window.scrollTo(0, 0)
+    if (!copie || !machine) return null
+    const fente = copie.parentElement.getBoundingClientRect()
+    const haut = copie.offsetHeight
+    const taille = Math.min(1, (fente.bottom - 20) / haut, (machine.offsetWidth * 0.86) / copie.offsetWidth)
+    const tenu = `translateY(${9 * taille}px) scale(${taille})`                  // les dents restent dans la fente
+    await jouer(copie, [{ transform: `translateY(${haut * taille}px) scale(${taille})` }, { transform: tenu }], vite ? 600 : 1300, `steps(${vite ? 8 : 16})`)
+    if (mien !== tour) return null
+    await dodo(vite ? 80 : 260)
+    if (mien !== tour) return null
+    phase = 'arrache'
+    const pose = `rotate(-4deg) scale(${taille})`
+    await jouer(copie, [{ transform: tenu }, { transform: `translateY(${11 * taille}px) rotate(2deg) scale(${taille})`, offset: 0.35 }, { transform: `translateY(-10px) ${pose}` }], vite ? 240 : 360)
+    return { x: fente.left + fente.width / 2, y: fente.bottom - 10, pose }
   }
 
   function lirePrenom() { try { return localStorage.getItem('prenom') ?? '' } catch { return '' } }
@@ -101,7 +144,7 @@
     if (route.envie && liste?.envie !== route.envie) await lire(route.envie, 0)
     if (route.id && !liste?.cocktails.some((k) => k.id === route.id)) location.replace('#' + route.envie)   // un ticket gardé en favori
     tour++
-    ecran = ''
+    ecran = phase = ''
     if (!route.envie) { liste = null; if (tablette || etat?.apercu) oublierLesPrix(); entrer() }
     await tick()
     window.scrollTo(0, 0)
@@ -190,6 +233,43 @@
   {#if p.photo && !sansPortrait.includes(p.code)}
     <img src={`/invites/${encodeURIComponent(jeton)}/present/${p.code}`} alt="" onerror={() => (sansPortrait = [...sansPortrait, p.code])} />
   {:else}<span class="initiale" aria-hidden="true">{p.prenom.charAt(0).toUpperCase()}</span>{/if}
+{/snippet}
+
+{#snippet ticket(c)}
+  <section class="ticket" class:avec-coupon={tires[c.id].rang === 1} class:a-ecrire={aEcrire} aria-label={phase ? null : 'Ticket'}>
+    {#if etat.logo}<img class="logo-ticket" src={adresseLogo} alt={etat.nom_bar} />{/if}
+    <p class="centre">{#if !etat.logo}<strong>{etat.nom_bar}</strong><br />{/if}Envie du soir : {c.envie_nom}</p>
+    <hr />
+    {#if phase}<p class="nom-ticket">1 {c.nom}</p>{:else}<h1 class="nom-ticket" tabindex="-1" bind:this={titre}>1 {c.nom}</h1>{/if}
+    {#if c.destination}
+      <!-- Voyager sans bouger : la carte d'embarquement -->
+      <dl class="vol" aria-label="Carte d'embarquement">
+        <div><dt>Départ</dt><dd>Canapé</dd></div>
+        {@render dessin('loin', '34', 4)}
+        <div><dt>Destination</dt><dd>{c.destination.nom}</dd></div>
+      </dl>
+      <p class="pourquoi">{c.destination.ne ? "C'est là qu'il a été créé." : "C'est là que son nom t'emmène."}</p>
+    {/if}
+    {#if c.coeur}<p class="avec-caisse">{@render coeur(18)}Coup de cœur du bar</p>
+    {:else if c.etoiles}<p>{c.etoiles} étoiles dans le livre</p>{/if}
+    {#if c.alcool != null}<p>Environ {c.alcool} % d'alcool, avant la glace</p>{/if}
+    {#if c.avec_alcool}<p><strong>Attention, avec alcool</strong></p>{/if}
+    {#if !c.destination}<!-- la carte d'embarquement prend leur place : le ticket tient sur la tablette -->
+      <p>{c.supplement}</p>
+      <p class="deux tva"><span>TVA, Taxe Vaisselle Ajoutée</span><span>1 merci</span></p>
+    {/if}
+    <hr />
+    <p class="deux"><span class="avec-caisse">{@render caisse(28)}Total à payer</span><span>0,00 €</span></p>
+    <p class="doit">À la place des euros, tu dois&nbsp;:</p>
+    <p class="total" aria-live="polite">{prix}</p>
+    <hr />
+    <p class="centre">Allergie ou doute ? Demande avant.</p>
+  </section>
+  {#if tires[c.id].rang === 1}
+    <section class="coupon" aria-label={phase ? null : 'Coupon à détacher'}>
+      <p><strong>Toujours pas ?</strong> Détache ce coupon : tu ne dois plus rien d'autre qu'1 carte postale au bar.</p>
+    </section>
+  {/if}
 {/snippet}
 
 {#if ferme || (!etat && coupe)}
@@ -284,18 +364,19 @@
     {/if}
   </main>
 {:else}
-  <main class="caisse" style:background={allure.fond} style:color={allure.encre}>
+  <main class="caisse" class:arrache={phase === 'arrache'} style:background={allure.fond} style:color={allure.encre}>
     <div class="grande">{@render tableau(k)}</div>
     {#if ecran || !tires[k.id]}
       <div class="tirage">
         <h1 tabindex="-1" bind:this={titre}>{k.nom}</h1>
         {#if ecran}
-          <div class="machine">
+          <div class="machine" bind:this={machine}>
+            <div class="fente"></div>
+            {#if phase}<div class="sortie" aria-hidden="true"><div class="papier" bind:this={copie}>{@render ticket(k)}</div></div>{/if}
             <p class="cadran" aria-hidden="true">{ecran}</p>
             <div class="touches" aria-hidden="true">{#each { length: 12 } as _}<i></i>{/each}</div>
-            <div class="fente"></div>
           </div>
-          <p role="status">La caisse tire ton prix…</p>
+          <p role="status">{phase ? 'Ton ticket sort…' : 'La caisse tire ton prix…'}</p>
         {:else}
           <p class="erreur" role="alert">{erreur || 'La caisse est coincée.'}</p>
           <button class="plein" type="button" onclick={() => encaisser(k)}>Réessayer</button>
@@ -303,41 +384,8 @@
         <button class="bord" type="button" onclick={() => (location.hash = route.envie)}>Voir un autre cocktail</button>
       </div>
     {:else}
-    <form onsubmit={(e) => { e.preventDefault(); accepter() }}>
-      <section class="ticket" class:avec-coupon={tires[k.id].rang === 1} class:a-ecrire={aEcrire} aria-label="Ticket">
-        {#if etat.logo}<img class="logo-ticket" src={adresseLogo} alt={etat.nom_bar} />{/if}
-        <p class="centre">{#if !etat.logo}<strong>{etat.nom_bar}</strong><br />{/if}Envie du soir : {k.envie_nom}</p>
-        <hr />
-        <h1 tabindex="-1" bind:this={titre}>1 {k.nom}</h1>
-        {#if k.destination}
-          <!-- Voyager sans bouger : la carte d'embarquement -->
-          <dl class="vol" aria-label="Carte d'embarquement">
-            <div><dt>Départ</dt><dd>Canapé</dd></div>
-            {@render dessin('loin', '34', 4)}
-            <div><dt>Destination</dt><dd>{k.destination.nom}</dd></div>
-          </dl>
-          <p class="pourquoi">{k.destination.ne ? "C'est là qu'il a été créé." : "C'est là que son nom t'emmène."}</p>
-        {/if}
-        {#if k.coeur}<p class="avec-caisse">{@render coeur(18)}Coup de cœur du bar</p>
-        {:else if k.etoiles}<p>{k.etoiles} étoiles dans le livre</p>{/if}
-        {#if k.alcool != null}<p>Environ {k.alcool} % d'alcool, avant la glace</p>{/if}
-        {#if k.avec_alcool}<p><strong>Attention, avec alcool</strong></p>{/if}
-        {#if !k.destination}<!-- la carte d'embarquement prend leur place : le ticket tient sur la tablette -->
-          <p>{k.supplement}</p>
-          <p class="deux tva"><span>TVA, Taxe Vaisselle Ajoutée</span><span>1 merci</span></p>
-        {/if}
-        <hr />
-        <p class="deux"><span class="avec-caisse">{@render caisse(28)}Total à payer</span><span>0,00 €</span></p>
-        <p class="doit">À la place des euros, tu dois&nbsp;:</p>
-        <p class="total" aria-live="polite">{prix}</p>
-        <hr />
-        <p class="centre">Allergie ou doute ? Demande avant.</p>
-      </section>
-      {#if tires[k.id].rang === 1}
-        <section class="coupon" aria-label="Coupon à détacher">
-          <p><strong>Toujours pas ?</strong> Détache ce coupon : tu ne dois plus rien d'autre qu'1 carte postale au bar.</p>
-        </section>
-      {/if}
+    <form inert={phase === 'part'} onsubmit={(e) => { e.preventDefault(); accepter() }}>
+      <div class="papier" bind:this={papier}>{@render ticket(k)}</div>
       {#if aEcrire}
         <label><span>Écris-la ici <small>(elle peut finir dans La Récidive, notre journal)</small></span><textarea bind:value={histoire} maxlength="160" rows="3" placeholder="Raconte, en 160 signes."></textarea></label>
       {/if}
@@ -410,25 +458,34 @@
 
   /* --- ticket */
   .grande { height: 34dvh; overflow: hidden; }
+  .caisse { overflow-x: clip; }
   .caisse form { display: grid; gap: 0.875rem; padding: 1.25rem 1.25rem calc(1.5rem + env(safe-area-inset-bottom)); }
-  .ticket { background: #fff; color: #161616; font-family: 'Courier Prime', 'Courier New', monospace; font-size: 1.0625rem; line-height: 1.35; padding: 1.25rem 1.25rem 2rem; margin-top: -4rem; position: relative; display: grid; gap: 0.5rem;
+  .ticket { background: #fff; color: #161616; font-family: 'Courier Prime', 'Courier New', monospace; font-size: 1.0625rem; line-height: 1.35; padding: 1.25rem 1.25rem 2rem; display: grid; gap: 0.5rem;
     --dent: 14px; mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / var(--dent) calc(var(--dent) / 2) repeat-x, linear-gradient(#000 0 0) top / 100% calc(100% - var(--dent) / 2 + 0.5px) no-repeat; }
-  .ticket h1 { font-family: inherit; font-weight: 700; font-size: 1.5rem; line-height: 1.15; }
+  .papier { position: relative; margin-top: -4rem; transform-origin: 50% 100%; }
+  .nom-ticket { font-family: inherit; font-weight: 700; font-size: 1.5rem; line-height: 1.15; }
   .ticket hr { width: 100%; border: 0; border-top: 2px dashed #161616; margin: 0.375rem 0; }
   .centre { text-align: center; }
 
   /* la caisse qui s'emballe, puis le ticket qui en sort */
   .tirage { display: grid; align-content: center; justify-items: center; gap: 1.25rem; padding: 2rem 1.25rem calc(2rem + env(safe-area-inset-bottom)); text-align: center; }
   .tirage h1 { font-size: 3rem; }
-  .machine { width: min(100%, 24rem); padding: 1.125rem; background: var(--rouge); color: #fff; }
+  .machine { position: relative; width: min(100%, 24rem); padding: 1.125rem; background: var(--rouge); color: #fff; }
   .cadran { display: grid; place-items: center; height: 6.5rem; padding: 0 0.875rem; overflow: hidden; background: #161616; color: #9be89b; font-family: 'Courier Prime', 'Courier New', monospace; font-weight: 700; font-size: 1.25rem; line-height: 1.2; }
-  .touches { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0.5rem; margin: 1rem 0; }
+  .touches { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0.5rem; margin-top: 1rem; }
   .touches i { height: 1.75rem; background: var(--creme); }
-  .fente { height: 0.625rem; background: #161616; }
-  .ticket { animation: sortir 0.8s steps(10) both; }
-  @keyframes sortir { from { clip-path: inset(0 0 100% 0); transform: translateY(1.5rem); } to { clip-path: inset(0 0 0 0); } }
+  .fente { height: 0.625rem; margin-bottom: 1rem; background: #161616; }
+  /* Le papier monte de la fente (coupé à son bord), à la largeur qu'il aura ensuite ; sa taille est calculée dans imprimer() */
+  .sortie { position: absolute; z-index: 1; left: 0; right: 0; top: 1.5rem; height: 0; text-align: left; clip-path: inset(-100vh -100vw 0 -100vw); }
+  .sortie .papier { position: absolute; bottom: 0; left: 50%; width: calc(100vw - 2.5rem); margin: 0 0 0 calc(1.25rem - 50vw); }
+  .arrache .sortie { clip-path: none; }
+  .arrache .tirage > :not(.machine) { opacity: 0; transition: opacity 0.2s; }
+  .arrache .machine { background: transparent; transition: background-color 0.2s; }
+  .arrache .machine > :not(.sortie) { opacity: 0; transition: opacity 0.2s; }
+  form > :not(.papier) { animation: venir 0.35s both; }
+  @keyframes venir { from { opacity: 0; } }
   .ticket.avec-coupon { mask: none; padding-bottom: 1rem; }
-  .coupon { background: #fff; color: #161616; border-top: 3px dashed #161616; padding: 0.75rem 1.25rem; margin-top: -0.875rem; font-family: 'Courier Prime', 'Courier New', monospace; line-height: 1.25; }
+  .coupon { background: #fff; color: #161616; border-top: 3px dashed #161616; padding: 0.75rem 1.25rem; font-family: 'Courier Prime', 'Courier New', monospace; line-height: 1.25; }
   .vol { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin: 0; padding: 0.5rem 0.75rem; border: 2px solid #161616; }
   .vol :global(svg) { flex: none; }
   .vol div { min-width: 0; }
@@ -479,9 +536,10 @@
     .caisse { display: grid; grid-template-columns: minmax(0, 1fr) 29rem; }
     .grande { height: 100dvh; position: sticky; top: 0; }
     .caisse form { align-content: center; gap: 0.625rem; padding: 0.875rem 2rem; }
-    .ticket { margin-top: 0; padding: 0.875rem 1.25rem 1.375rem; gap: 0.375rem; }
+    .papier { margin-top: 0; }
+    .sortie .papier { width: 25rem; margin-left: -12.5rem; }
+    .ticket { padding: 0.875rem 1.25rem 1.375rem; gap: 0.375rem; }
     .ticket .total { font-size: 2.125rem; }
-    .coupon { margin-top: -0.625rem; }
     .avec-coupon .logo-ticket { height: 4rem; }
     .a-ecrire .logo-ticket { display: none; }            /* la place d'écrire */
     textarea { height: 3.75rem; }

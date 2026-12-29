@@ -275,6 +275,79 @@ def test_dire_pourquoi(bar, navigateur, taille):
     bar.delete("/api/logo")
 
 
+# Le détachement dure un tiers de seconde : la page note elle-même chaque image de la scène
+TEMOIN = """() => {
+  window.scene = []
+  const moi = (window.temoin = {})
+  const voir = () => {
+    if (window.temoin !== moi) return
+    const t = document.querySelector('.sortie .ticket')
+    if (t) {
+      const r = t.getBoundingClientRect()
+      scene.push({ y: r.y, large: r.width, prix: t.querySelector('.total').textContent, cadran: document.querySelector('.cadran').textContent,
+        arrache: !!document.querySelector('main.arrache'), form: !!document.querySelector('form'), deborde: document.documentElement.scrollWidth > innerWidth + 1 })
+    }
+    requestAnimationFrame(voir)
+  }
+  voir()
+}"""
+
+
+@pytest.mark.parametrize("taille", TAILLES)
+def test_le_ticket_sort_de_la_caisse(bar, navigateur, taille):
+    """0.31.0 : le ticket s'imprime en petit au-dessus de la caisse, se détache, puis prend sa place en grand."""
+    soiree = bar.post("/api/soiree", json={"ouverte": True}).json()
+    page = navigateur.new_page(viewport=dict(zip(("width", "height"), TAILLES[taille])))
+    erreurs = []
+    page.on("pageerror", lambda e: erreurs.append(str(e)))
+    page.goto(f"{bar.base_url}/invites/{soiree['tablette']}#loin")
+    anonyme(page)
+    page.locator(".cocktails a").first.wait_for()
+    page.evaluate(TEMOIN)
+    page.locator(".cocktails a").first.click()
+    for geste in (None, "Refuser,"):
+        if geste:
+            page.evaluate(TEMOIN)
+            page.get_by_role("button", name=geste).click()
+        page.locator("form .ticket .total").wait_for(state="attached")
+        page.wait_for_function("scene.some((v) => v.arrache) && document.querySelector('form .ticket') && !document.querySelector('.sortie')")
+        page.wait_for_timeout(700)
+        scene = page.evaluate("scene")
+        prix = page.locator(".total").inner_text()
+        sorti = [v for v in scene if not v["arrache"]]
+        assert sorti and {v["prix"] for v in scene} == {prix} and {v["cadran"] for v in sorti} == {prix}
+        assert not any(v["form"] or v["deborde"] for v in scene)
+        entier = min(v["y"] for v in scene)                                       # tout le ticket reste à l'écran, en petit
+        assert entier > -30 and sorti[0]["y"] > sorti[-1]["y"]                    # il monte de la fente
+        petit = min(v["large"] for v in scene)
+        assert page.locator("form .ticket").bounding_box()["width"] > petit * 1.3
+        assert page.evaluate("document.activeElement.classList.contains('nom-ticket')")
+    # Parti pendant l'impression : la scène s'arrête, et le prix tiré est gardé
+    page.goto(f"{bar.base_url}/invites/{soiree['tablette']}#fort")
+    page.locator(".cocktails a").first.click()
+    page.locator(".sortie .total").wait_for()
+    prix = page.locator(".sortie .total").inner_text()
+    page.get_by_role("button", name="Voir un autre cocktail").click()
+    page.locator(".cocktails a").first.wait_for()
+    page.wait_for_timeout(2500)
+    assert page.locator(".sortie, form").count() == 0
+    page.locator(".cocktails a").first.click()
+    page.locator("form .total").wait_for(timeout=1000)
+    assert page.locator(".total").inner_text() == prix
+    assert erreurs == []
+
+
+def test_sans_animation_le_ticket_est_la_tout_de_suite(bar, navigateur):
+    soiree = bar.post("/api/soiree", json={"ouverte": True}).json()
+    page = navigateur.new_page(viewport={"width": 390, "height": 844}, reduced_motion="reduce")
+    page.goto(f"{bar.base_url}/invites/{soiree['tablette']}#loin")
+    anonyme(page)
+    page.locator(".cocktails a").first.click()
+    page.locator("form .ticket").wait_for(timeout=1000)
+    page.get_by_role("button", name="Refuser,").click()
+    page.get_by_label("Coupon à détacher").wait_for(timeout=1000)
+
+
 @pytest.mark.parametrize("taille", TAILLES)
 def test_une_anecdote_jusqu_a_carnet(bar, navigateur, taille):
     """0.28.0 : sa photo, un gage refusé, une anecdote écrite, puis relue au bar et rangée."""

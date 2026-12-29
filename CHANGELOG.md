@@ -1,5 +1,14 @@
 # Journal des versions
 
+## 0.31.0 — 29 décembre 2026 (le ticket sort de la caisse)
+### Demande du propriétaire
+- À la caisse, le ticket doit sortir de la machine, être détaché, puis affiché en grand.
+### Carte des invités
+- Le prix tiré, le ticket s'imprime par la fente du haut de la caisse, se détache tout seul, puis grandit jusqu'à sa place habituelle. L'écran d'arrivée ne change pas.
+- « Refuser » : l'ancien ticket s'en va, la caisse en imprime un autre, en plus rapide.
+- Un cocktail déjà tiré montre son ticket sans refaire la scène. Avec « Réduire les animations », le ticket est là tout de suite.
+- Jamais essayé sur la vraie installation.
+
 ## 0.30.1 — 29 décembre 2026 (confirmation qui restait)
 ### Corrigé
 - Cocktails › Images : après un contrôle, « 1 image à contrôler » restait affiché sous « Aucune image à contrôler ». La confirmation dit maintenant « 1 image envoyée au contrôle » et s'efface quand le PC a fini.

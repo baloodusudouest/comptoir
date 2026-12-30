@@ -270,7 +270,8 @@ class Soirees:
         return self.ouverte()
 
     def ouvrir_seule(self, motif: str) -> bool:
-        """Ouverture demandée par Home Assistant (0.26.0) ; vrai si la soirée vient de s'ouvrir.
+        """Ouverture demandée par Home Assistant (0.26.0), ou par l'heure lue dans Douze points (0.34.0) ; vrai si la soirée vient
+        de s'ouvrir.
 
         « douze_points » : au signal, jusqu'à 3 h du matin. « sejour », répété tant que des invités dorment ici : de 11 h le jour
         de l'arrivée à 3 h le lendemain du départ, sans coupure et avec le même lien ; chaque jour repousse la fermeture d'un jour.
@@ -419,6 +420,15 @@ class Soirees:
 
     def retirer_present(self, soiree: dict, id_: int) -> None:
         self.base.ecrire("UPDATE present SET retire = 1 WHERE id = ? AND soiree_id = ?", id_, soiree["id"])
+
+    def retirer_douze_points(self, soiree: dict) -> bool:
+        """0.34.0 : la soirée Douze points est finie, ses invités s'en vont ; vrai s'il y en avait. Effacés plutôt que retirés :
+        pendant un long séjour, ils pourront revenir à la prochaine."""
+        with self.base.transaction():
+            la = self.base.un("SELECT 1 x FROM present WHERE soiree_id = ? AND source = 'douze_points'", soiree["id"])
+            if la:
+                self.base.ecrire("DELETE FROM present WHERE soiree_id = ? AND source = 'douze_points'", soiree["id"])
+        return bool(la)
 
     def anecdotes(self) -> list[dict]:
         """En attente d'une relecture au bar. `propose` : le texte tel qu'il serait rangé dans carnet."""

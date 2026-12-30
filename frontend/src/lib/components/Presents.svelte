@@ -1,10 +1,10 @@
 <script>
-  // Qui est là (0.28.0) : proposés par Registre et Douze points à l'ouverture, complétés à la main depuis carnet. Chacun se
+  // Qui est là (0.28.0) : proposés par Registre à l'ouverture et par Douze points deux heures avant sa soirée, complétés à la main depuis carnet. Chacun se
   // reconnaît ensuite sur sa photo en ouvrant le lien.
   import X from '@lucide/svelte/icons/x'
   import RefreshCw from '@lucide/svelte/icons/refresh-cw'
   import { api } from '$lib/api.js'
-  import { soiree, poser } from '$lib/soiree.svelte.js'
+  import { soiree, poser, annonceDouze } from '$lib/soiree.svelte.js'
   import { Button } from '$lib/components/ui/button/index.js'
 
   let gens = $state([])            // fiches de carnet, lues au premier appui dans le champ
@@ -53,8 +53,9 @@
       {/each}
     </ul>
   {:else}
-    <p class="text-secondaire text-muted-foreground" role="status">{soiree.presents_lus ? 'Personne de prévu ce soir dans Registre ni dans Douze points. Ajoute tes amis : ils choisiront leur photo.' : 'Comptoir cherche qui est là…'}</p>
+    <p class="text-secondaire text-muted-foreground" role="status">{soiree.presents_lus ? 'Personne de prévu en ce moment dans Registre ni dans Douze points. Ajoute tes amis : ils choisiront leur photo.' : 'Comptoir cherche qui est là…'}</p>
   {/if}
+  {#if annonceDouze()}<p class="text-secondaire text-muted-foreground">{annonceDouze()}</p>{/if}
   <form class="flex flex-wrap items-end gap-2" onsubmit={ajouter}>
     <label class="flex min-w-0 flex-col gap-1 text-secondaire">Ajouter quelqu'un
       <input list="gens-carnet" bind:value={saisie} onfocus={lireGens} maxlength="80" placeholder="Nom, d'après carnet" autocomplete="off"

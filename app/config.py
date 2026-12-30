@@ -20,7 +20,7 @@ APPLI = "comptoir"
 REGLAGES = {"recherche_web": True,       # origine des cocktails dans Wikidata (lecture seule)
             "nom_bar": "Bar de la maison",   # 0.20.0 : en haut du ticket des invités
             "adresse_invites": "",       # 0.20.0 : adresse mise dans le QR code ; vide : celle de la page ouverte
-            "ouverture_auto": True}      # 0.26.0 : Home Assistant peut ouvrir la soirée (invités à la maison, Douze points)
+            "ouverture_auto": True}      # 0.26.0 : la soirée s'ouvre seule (Home Assistant : invités à la maison ; 0.34.0 : heure de Douze points)
 REPRISES = {"recherche_web": "COMPTOIR_RECHERCHE_WEB"}
 # Réglages secrets (charte § 3.9) : aucun. La clé de Mistral vit dans la stack (COMPTOIR_MISTRAL_CLE), celle des
 # images du PC aussi (COMPTOIR_IMAGES_CLE), jamais dans reglages.json ni dans

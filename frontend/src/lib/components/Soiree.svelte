@@ -2,7 +2,7 @@
   // Bloc « Soirée » d'Au bar (0.20.0) : ouvrir ou fermer la carte des invités, servir les commandes.
   import QrCode from '@lucide/svelte/icons/qr-code'
   import PartyPopper from '@lucide/svelte/icons/party-popper'
-  import { soiree, ouvrirSoiree, suivreSoiree } from '$lib/soiree.svelte.js'
+  import { annonceDouze, soiree, ouvrirSoiree, suivreSoiree } from '$lib/soiree.svelte.js'
   import { Button } from '$lib/components/ui/button/index.js'
   import BoutonMaintenu from '$lib/components/BoutonMaintenu.svelte'
   import Presents from '$lib/components/Presents.svelte'
@@ -33,6 +33,7 @@
       <p class="text-secondaire text-muted-foreground">
         {#if soiree.ouverte}Carte des invités ouverte, jusqu'à {heure(soiree.ferme_le)} au plus tard.{:else}Tes amis choisissent un cocktail faisable, paient d'un gage, et la commande arrive ici.{/if}
       </p>
+      {#if !soiree.ouverte && annonceDouze()}<p class="text-secondaire">{annonceDouze()}</p>{/if}
     </div>
     <div class="flex flex-wrap items-center gap-2">
       {#if soiree.ouverte}

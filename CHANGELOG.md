@@ -1,5 +1,18 @@
 # Journal des versions
 
+## 0.34.0 — 30 décembre 2026 (l'heure de Douze points)
+### Demande du propriétaire
+- Reprendre dans Comptoir l'heure de la soirée écrite dans Douze points, et y mettre ses invités de deux heures avant l'heure prévue au lendemain 3 h du matin.
+### Fonctionnement
+- Deux heures avant l'heure prévue, la carte des invités s'ouvre toute seule, avec les invités de Douze points dans « Qui est là ». À 3 h, elle ferme ; si un séjour la garde ouverte, seuls les invités de Douze points s'en vont.
+- Déjà ouverte : les invités s'ajoutent à l'heure dite, pas avant. Un invité ajouté pendant la soirée entre dans les deux minutes. Une heure changée dans Douze points est suivie.
+- Fermée à la main, elle ne se rouvre pas. Une personne retirée au bar ne revient pas de la soirée. Douze points muet : personne ne part avant 3 h.
+- Sans heure dans Douze points : comme avant, invités toute la journée, sans ouverture automatique. Les soirées « test » restent ignorées.
+### Écran
+- Au bar et Invités annoncent la soirée Douze points à venir : son heure, et quand ses invités arrivent.
+- Connexion : « Laisser Home Assistant ouvrir la soirée » devient « Ouvrir la soirée toute seule » (même réglage, il vaut aussi pour Douze points).
+- Jamais essayé sur la vraie installation.
+
 ## 0.33.0 — 29 décembre 2026 (la carte des invités, plus rapide)
 ### Demande du propriétaire
 - L'écran « On rince les verres… » revenait trop souvent, et chaque clic faisait attendre.

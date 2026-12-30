@@ -9,7 +9,7 @@
   import Smartphone from '@lucide/svelte/icons/smartphone'
   import Tablet from '@lucide/svelte/icons/tablet'
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw'
-  import { soiree, ouvrirSoiree, nouvelleTablette, suivreSoiree } from '$lib/soiree.svelte.js'
+  import { annonceDouze, soiree, ouvrirSoiree, nouvelleTablette, suivreSoiree } from '$lib/soiree.svelte.js'
   import { Button } from '$lib/components/ui/button/index.js'
   import Presents from '$lib/components/Presents.svelte'
   import BoutonMaintenu from '$lib/components/BoutonMaintenu.svelte'
@@ -90,6 +90,7 @@
       <div class="min-w-0">
         <h2 class="text-intertitre font-semibold">Partager le lien</h2>
         <p class="text-secondaire text-muted-foreground">{#if soiree.ouverte}Soirée ouverte, jusqu'à {heure(soiree.ferme_le)} au plus tard.{:else}Ouvre la soirée pour créer le lien. Il mourra quand elle fermera.{/if}</p>
+        {#if !soiree.ouverte && annonceDouze()}<p class="text-secondaire">{annonceDouze()}</p>{/if}
       </div>
       {#if soiree.ouverte}
         <BoutonMaintenu nom="Fermer la soirée" forme="bouton" onconfirme={fermer} />

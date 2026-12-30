@@ -71,6 +71,7 @@ def _generation(cfg: Config) -> int:
 # données » de À traiter (jamais acceptable) et fait échouer le tour de la tâche suivie (/health). Plus de bloc ni de
 # bouton « fichier témoin » dans Réglages : seulement la ligne d'état.
 TACHE_DONNEES = "ecriture-du-dossier"
+TACHE_DOUZE, PERIODE_DOUZE_S = "soiree-douze-points", 120      # 0.34.0 : heure et invités de Douze points
 PERIODE_DONNEES_S = 3600
 ID_TUILE_DONNEES = "donnees"
 
@@ -161,6 +162,7 @@ async def cycle(app: FastAPI):
     ETAT["maison"] = presents.Maison(cfg, maison.jeton_a_envoyer(), ETAT.get("client_maison"))
     ETAT["images"].reprendre()                # 0.17.0 : la file laissée par l'arrêt précédent ; 0.30.0 : après la maison, à qui elle demande
     ETAT["presents_lus"] = {"le": 0.0, "pannes": []}
+    ETAT["douze"] = {"fin": 0.0, "lus": None, "prochaine": None}
     ETAT["soirees"] = soiree.Soirees(base, au_reglement=_commandes_reglees)
     ETAT["soirees"].amorcer()
     ETAT["soirees"].purger()
@@ -180,6 +182,9 @@ async def cycle(app: FastAPI):
     # 0.7.0 : copie cohérente de la base chaque nuit (heure de Paris), dans <data>/copies
     taches.append(asyncio.create_task(maison.planifier_copie(APPLI, [cfg.data / "comptoir.db"], cfg.data / "copies",
                                                              maison.HEURES_COPIE[APPLI])))
+    if cfg.travail_auto and ETAT["maison"].relie("douze_points"):
+        maison.TACHES.declarer(TACHE_DOUZE, PERIODE_DOUZE_S)
+        taches.append(asyncio.create_task(surveiller_douze_points()))
     if ETAT["journal"] is not None:
         taches.append(asyncio.create_task(ETAT["journal"].planifier_purge()))
         if cfg.travail_auto:
@@ -1826,8 +1831,8 @@ TEXTES_SOURCES = {
                "ecrit": "Une pépite par anecdote que tu valides dans À traiter. Rien ne part tout seul.", "reglage": "MAISON_JETON"},
     "registre": {"role": "Propose les personnes en séjour quand une soirée s'ouvre.",
                  "lit": "Le nom des personnes à la maison aujourd'hui.", "ecrit": "Rien.", "reglage": "MAISON_JETON"},
-    "douze-points": {"role": "Propose les invités de la soirée Douze points du jour, et met en pause l'IA du PC pendant qu'elle se joue.",
-                     "lit": "La date des soirées et le prénom des invités.", "ecrit": "Rien.", "reglage": "MAISON_JETON"},
+    "douze-points": {"role": "Ouvre la soirée deux heures avant l'heure écrite dans Douze points, avec ses invités jusqu'à 3 h du matin, et met en pause l'IA du PC pendant qu'elle se joue.",
+                     "lit": "La date et l'heure des soirées, et le prénom des invités.", "ecrit": "Rien.", "reglage": "MAISON_JETON"},
     "immich": {"role": "Donne le portrait des présents. Sans lui, une initiale.",
                "lit": "La vignette du visage des personnes présentes.", "ecrit": "Rien.", "reglage": "COMPTOIR_IMMICH_CLE"},
     "livres": {"lit": "Les livres de cocktails que tu déposes en EPUB : le texte de chaque recette, ses pages du livre papier, "
@@ -1929,7 +1934,7 @@ SERVICES.ajouter(
     lit=TEXTES_SOURCES["ha"]["lit"], ecrit=TEXTES_SOURCES["ha"]["ecrit"],
     regle=lambda: "annonces" in ETAT and ETAT["annonces"].relie, reglage=TEXTES_SOURCES["ha"]["reglage"],
     essai=lambda: ETAT["annonces"].essai(), guide={"note": TEXTES_SOURCES["ha"]["role"]},
-    reglages_lien=[("ouverture_auto", "Laisser Home Assistant ouvrir la soirée")])
+    reglages_lien=[("ouverture_auto", "Ouvrir la soirée toute seule")])
 for _id, _nom, _genre, _cible in (("carnet", "carnet", "maison", "carnet"), ("registre", "Registre", "maison", "registre"),
                                   ("douze-points", "Douze points", "maison", "douze-points"), ("immich", "Immich", "exterieur", None)):
     SERVICES.ajouter(
@@ -1978,7 +1983,7 @@ async def oublier_a_traiter(request: Request, appel):
 # « recherche_web », qui se règle sur la fiche Wikidata de Connexion (c'est un réglage de ce lien : sa clé ne change pas).
 
 NOMS_REGLAGES = {"recherche_web": "Recherche d'origine dans Wikidata", "nom_bar": "Nom du bar sur le ticket",
-                 "adresse_invites": "Adresse des invités", "ouverture_auto": "Laisser Home Assistant ouvrir la soirée"}
+                 "adresse_invites": "Adresse des invités", "ouverture_auto": "Ouvrir la soirée toute seule"}
 ADRESSE_INVITES = re.compile(r"^https?://[A-Za-z0-9.\-\[\]:]+$")
 JOUR = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -2365,11 +2370,13 @@ def invites_page(jeton: str):
 
 def _soiree_vue() -> dict:
     s = S().ouverte()
+    p = ETAT["douze"]["prochaine"]                           # 0.34.0 : {heure, des, ouvre} tant que ses invités ne sont pas là
+    douze = {**p, "ouvre": bool(R().get("ouverture_auto"))} if p and p["des"] > ETAT["maison"].maintenant() else None
     if not s:
-        return {"ouverte": False, "commandes": [], "attente": 0, "presents": [], "presents_lus": True, "pannes": []}
+        return {"ouverte": False, "commandes": [], "attente": 0, "presents": [], "presents_lus": True, "pannes": [], "douze": douze}
     commandes = S().commandes(s)
     adresse = R().get("adresse_invites")                     # revérifiée : une restauration peut remettre une vieille valeur
-    return {"ouverte": True, "jeton": s["jeton"], "tablette": S().tablette(), "ouverte_le": s["ouverte_le"],
+    return {"ouverte": True, "douze": douze, "jeton": s["jeton"], "tablette": S().tablette(), "ouverte_le": s["ouverte_le"],
             "ferme_le": s["ferme_a"], "attente": sum(c["etat"] == "attente" for c in commandes),
             "presents": [{"id": p["id"], "prenom": p["prenom"], "source": p["source"], "fiche": bool(p["personne_id"]),
                           "photo": bool(p["immich_id"]) and ETAT["maison"].relie("immich")} for p in S().presents(s)],
@@ -2399,6 +2406,47 @@ def _chercher_presents(attendre_s: float = 0) -> None:
         threading.Thread(target=_lire_presents, args=(s["id"],), daemon=True, name="presents").start()
     else:
         _lire_presents(s["id"])                               # essais : tout de suite
+
+
+def suivre_douze_points() -> None:
+    """0.34.0 : deux heures avant l'heure écrite dans Douze points, la soirée s'ouvre (sauf « ouverture_auto » coupé) et ses invités
+    sont là ; à 3 h, ils s'en vont. Fermée à la main, elle ne se rouvre pas (`ouvrir_seule`). Douze points muet : rien ne bouge,
+    sauf la fin déjà connue. Un invité ajouté en cours de soirée entre au tour suivant ; aucun n'est retiré avant la fin, car
+    Douze points n'envoie plus que ceux qui sont venus dès que le dévoilement commence."""
+    d, la_maison = ETAT["douze"], ETAT["maison"]
+    try:
+        etat = la_maison.douze_points()
+    except presents.Panne as exc:
+        log.info("soirée Douze points : %s", exc)
+        if not d["fin"] or la_maison.maintenant() < d["fin"]:
+            return
+        etat = {"invites": [], "fin": 0.0, "a_l_heure": False, "prochaine": None}
+    d["prochaine"], d["fin"] = etat["prochaine"], etat["fin"]
+    if etat["a_l_heure"] and R().get("ouverture_auto") and S().ouvrir_seule("douze_points"):
+        _noter("soiree", "Soirée ouverte toute seule : deux heures avant la soirée Douze points.", "automatique")
+        _preparer_la_carte()
+    s = S().ouverte()
+    if not s:
+        d["lus"] = None
+    elif not etat["fin"]:
+        d["lus"] = None
+        if S().retirer_douze_points(s):
+            _lire_presents(s["id"])                          # quelqu'un peut être aussi en séjour : Registre le remet
+    else:
+        lus = s["id"], sorted((str(i.get("personne_id") or ""), str(i.get("prenom") or "")) for i in etat["invites"])
+        if lus != d["lus"]:
+            _lire_presents(s["id"])
+            d["lus"] = None if ETAT["presents_lus"]["pannes"] else lus
+
+
+async def surveiller_douze_points() -> None:
+    while True:
+        try:
+            async with maison.TACHES.tour_async(TACHE_DOUZE):
+                await asyncio.to_thread(suivre_douze_points)
+        except Exception as exc:                                  # noqa: BLE001 — la boucle ne meurt pas
+            log.warning("suivi de Douze points raté (%s)", maison.message_erreur(exc))
+        await asyncio.sleep(PERIODE_DOUZE_S)
 
 
 def _la_soiree() -> dict:

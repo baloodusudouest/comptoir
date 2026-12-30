@@ -3,7 +3,8 @@ anecdotes validées. Tout passe par le jeton commun de la maison ; Immich, par s
 rien : la soirée s'ouvre, et les présents s'ajoutent à la main.
 
 - Registre (≥ 0.16.0)      GET /externe/presents            personnes en séjour aujourd'hui
-- Douze points (≥ 1.57.0)  GET /externe/calendrier          invités de la soirée du jour
+- Douze points (≥ 1.57.0)  GET /externe/calendrier          soirées datées, leur heure et leurs invités (0.34.0 : présents de
+                                                              deux heures avant l'heure prévue à 3 h du matin)
                                                               et, depuis sa 1.60, « en_cours » : une soirée se joue
 - carnet (≥ 3.9)           GET /douze-points/personnes      prénom, nom et personne d'Immich de chaque fiche
 - carnet (≥ 2.33)          POST /gazette/personnes/{id}/fiche/pepites   une anecdote, après validation au bar
@@ -21,10 +22,29 @@ from datetime import datetime, timedelta
 import httpx
 from PIL import Image
 
+from .soiree import FIN_H
+
 log = logging.getLogger("comptoir.presents")
 UUID = re.compile(r"^[0-9a-fA-F-]{36}$")
 IDENTIFIANT = re.compile(r"^[A-Za-z0-9_.:-]{1,80}$")
 PERSONNES_S, PORTRAIT_S, ECHEC_S = 600, 6 * 3600, 120
+AVANCE_H = 2                 # 0.34.0 : les invités de Douze points sont là deux heures avant l'heure prévue
+ANNONCE_S = 24 * 3600        # une soirée est annoncée à l'écran la veille au plus tôt
+
+
+def fenetre(date, heure) -> tuple[float, float, bool] | None:
+    """(début, fin, heure connue) d'une soirée Douze points ; None : date illisible. De deux heures avant l'heure prévue à 3 h du
+    matin (une soirée prévue après minuit finit à 3 h la même nuit). Sans heure : toute la journée, de 6 h à 6 h."""
+    try:
+        jour = datetime.strptime(str(date), "%Y-%m-%d")
+    except ValueError:
+        return None
+    try:
+        prevue = datetime.combine(jour, datetime.strptime(str(heure or ""), "%H:%M").time())
+    except ValueError:
+        return (jour + timedelta(hours=6)).timestamp(), (jour + timedelta(days=1, hours=6)).timestamp(), False
+    nuit = datetime.combine((prevue - timedelta(hours=FIN_H)).date(), datetime.min.time())
+    return (prevue - timedelta(hours=AVANCE_H)).timestamp(), (nuit + timedelta(days=1, hours=FIN_H)).timestamp(), True
 
 
 class Panne(Exception):
@@ -96,10 +116,24 @@ class Maison:
         self._douze_vu = self.maintenant() if joue else -1e9
         return joue
 
+    def douze_points(self) -> dict:
+        """0.34.0 : {invites, fin, a_l_heure, prochaine}. `invites` : ceux des soirées en cours ; `fin` : quand ils repartent (0 : pas
+        de soirée en cours) ; `a_l_heure` : l'une d'elles a une heure, Comptoir peut s'ouvrir ; `prochaine` : {heure, des}, ou None."""
+        t, invites, fin, a_l_heure, prochaine = self.maintenant(), [], 0.0, False, None
+        for s in self._lire("Douze points", f"{self.cfg.douze_points_url}/externe/calendrier").get("soirees") or []:
+            f = fenetre(s.get("date"), s.get("heure")) if isinstance(s, dict) else None
+            if not f:
+                continue
+            if f[0] <= t < f[1]:
+                invites += [i for i in s.get("invites") or [] if isinstance(i, dict)]
+                fin, a_l_heure = max(fin, f[1]), a_l_heure or f[2]
+            elif f[2] and t < f[0] <= t + ANNONCE_S and (not prochaine or f[0] < prochaine["des"]):
+                prochaine = {"heure": f[0] + AVANCE_H * 3600, "des": f[0]}
+        return {"invites": invites, "fin": fin, "a_l_heure": a_l_heure, "prochaine": prochaine}
+
     # ------------------------------------------------------------ les présents du jour
     def du_jour(self) -> tuple[list[dict], list[str]]:
-        """(présents, pannes). Un présent : {personne_id, prenom, immich_id, source}. Avant 6 h, c'est encore la veille."""
-        jour = (datetime.fromtimestamp(self.maintenant()) - timedelta(hours=6)).date().isoformat()
+        """(présents, pannes). Un présent : {personne_id, prenom, immich_id, source}."""
         trouves, pannes, fiches = [], [], {}
         if self.relie("carnet"):
             try:
@@ -114,9 +148,7 @@ class Maison:
                 pannes.append(str(exc))
         if self.relie("douze_points"):
             try:
-                for s in self._lire("Douze points", f"{self.cfg.douze_points_url}/externe/calendrier").get("soirees") or []:
-                    if isinstance(s, dict) and s.get("date") == jour:
-                        trouves += [(i.get("personne_id"), i.get("prenom"), "douze_points") for i in s.get("invites") or [] if isinstance(i, dict)]
+                trouves += [(i.get("personne_id"), i.get("prenom"), "douze_points") for i in self.douze_points()["invites"]]
             except Panne as exc:
                 pannes.append(str(exc))
         res = []

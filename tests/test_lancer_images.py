@@ -58,6 +58,25 @@ def test_juger():
     assert raisons == ["étiquette mal écrite ou illisible : BITTER, VERMOUTH", "1 bouteille au lieu de 3", "boisson bleue", "cadre blanc"]
 
 
+def test_une_bouteille_de_trop_n_est_pas_une_raison():
+    """0.35.0 : l'IA en compte une de trop dès qu'il y a une mignonnette. Deux de trop, ou une de moins : toujours une raison."""
+    consigne = demande("Négroni", ["3 cl de gin", "3 cl de Campari", "3 cl de vermouth rouge"]).consigne
+    vu = lambda n: {"words": ["GIN", "BITTER", "VERMOUTH"], "bottles": n, "drink_color": "red"}                      # noqa: E731
+    assert controle_images.juger(consigne, vu(4), False) == []
+    assert controle_images.juger(consigne, vu(5), False) == ["5 bouteilles au lieu de 3"]
+    assert controle_images.juger(consigne, vu(2), False) == ["2 bouteilles au lieu de 3"]
+    seule = demande("X", ["5 cl de gin"], verre="coupe").consigne
+    assert "2 bouteilles au lieu de 1" in controle_images.juger(seule, {"words": ["GIN"], "bottles": 2, "drink_color": "clear"}, False)
+
+
+def test_famille_des_images_douteuses():
+    f = controle_images.famille
+    assert f("3 bouteilles au lieu de 2") == f("1 bouteille au lieu de 0") == "bouteille"
+    assert f("3 bouteilles au lieu de 4") == f("cadre blanc") == "autre"
+    assert f("étiquette mal écrite ou illisible : RHUM, 3 bouteilles au lieu de 2") == "etiquette"
+    assert f("3 bouteilles au lieu de 2, boisson rose") == "couleur"
+
+
 # ---------------------------------------------------------------- générer
 
 def test_generer_dans_l_ordre_favoris_faisables_autres(maison, faux):
@@ -176,6 +195,32 @@ def test_douteuse_retiree(maison, faux):
     assert maison.get(f"/api/recettes/{rid}").json()["illustration"] is None and fichiers() == [] and bilan(maison)["douteuses"] == 0
 
 
+@pytest.mark.parametrize("action", ["garder", "refaire", "retirer"])
+def test_douteuses_en_lot(maison, faux, action):
+    r = recettes(maison)
+    ids = [x["id"] for x in r.values() if (d := main._demande_illustration(x["id"])) and "reads" in d.consigne][:2]
+    assert len(ids) == 2
+    for rid in ids:
+        fabriquer(maison, rid)
+    faux["ollama"].avis = [MAUVAIS] * 4
+    maison.post("/api/images/controler")
+    attendre()
+    e = [x for x in maison.get("/api/a-traiter").json()["elements"] if x["type"] == "image"]
+    assert len(e) == 2 and {x["famille"] for x in e} == {"etiquette"}
+    envoi = {"action": action, "images": [x["id"] for x in e] + [e[0]["id"], "inconnue"]}
+    assert maison.post("/api/images/douteuses", json=envoi).json() == {"faites": 2, "impossibles": 0}
+    attendre()
+    montrees = [maison.get(f"/api/recettes/{rid}").json()["illustration"] for rid in ids]
+    if action == "garder":
+        assert sorted(montrees) == sorted(x["nom"] for x in e)
+    elif action == "refaire":
+        assert len(faux["pc"].images()) == 6            # 2 peintes, 2 refaites, 2 redemandées
+    else:
+        assert montrees == [None, None] and fichiers() == []
+    assert maison.post("/api/images/douteuses", json={"action": action, "images": []}).status_code == 400
+    assert maison.post("/api/images/douteuses", json={"action": "brûler", "images": ["x"]}).status_code == 400
+
+
 def test_douteuse_refaite_depuis_la_fiche(maison, faux):
     rid, e = douteuse(maison, faux)
     assert fabriquer(maison, rid)["illustration"] and bilan(maison)["douteuses"] == 0
@@ -249,7 +294,7 @@ def test_portes_fermees_sans_session(maison):
     maison.cookies.clear()
     for chemin in ("bilan", "pc"):
         assert maison.get(f"/api/images/{chemin}").status_code == 401
-    for chemin in ("generer", "anciennes", "controler", "douteuses/x"):
+    for chemin in ("generer", "anciennes", "controler", "douteuses", "douteuses/x"):
         assert maison.post(f"/api/images/{chemin}", json={}).status_code == 401
 
 

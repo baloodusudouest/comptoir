@@ -1,5 +1,16 @@
 # Journal des versions
 
+## 0.35.0 — 2 janvier 2027 (trier les images douteuses)
+### Demande du propriétaire
+- 355 images douteuses dans À traiter, presque toutes pour « 3 bouteilles au lieu de 2 » : les trier soi-même, par lot.
+### Cause
+- L'IA compte une bouteille de trop dès qu'il y a une mignonnette. Les quatre images regardées à l'œil avaient leurs deux bouteilles et les bonnes étiquettes.
+### Contrôle
+- Une bouteille de plus n'est plus un défaut quand l'image devait en montrer au moins deux. Deux de trop, une de moins, ou une seule demandée : toujours signalé. En contrepartie, une vraie troisième bouteille passe sans être vue.
+### Écran
+- À traiter › Images douteuses devient une grille : cocher les images, la page ou toute la liste, puis Garder, Refaire ou Retirer d'un coup. Un filtre par défaut met à part celles dont le seul reproche est une bouteille de trop.
+- Jamais essayé sur la vraie installation.
+
 ## 0.34.0 — 30 décembre 2026 (l'heure de Douze points)
 ### Demande du propriétaire
 - Reprendre dans Comptoir l'heure de la soirée écrite dans Douze points, et y mettre ses invités de deux heures avant l'heure prévue au lendemain 3 h du matin.

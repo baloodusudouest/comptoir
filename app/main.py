@@ -45,7 +45,7 @@ from .auth import COMMUN, DUREE, Sessions, en_https
 from .base import Base, instant_precis, maintenant
 from .calcul import Bar, calculer, manquants
 from .config import APPLI, EXCLUS_SAUVEGARDE, REGLAGES, REGLAGES_SECRETS, REPRISES, Config, charger
-from .controle_images import Controleur
+from .controle_images import Controleur, famille
 from .images_pc import ErreurImage, Illustrateur, MoteurPC
 from .ingredients import Arbre, lire_ligne, normaliser, rapprocher
 from .lieux import ENTETES as ENTETES_WIKIDATA, Insituable, Lieux, PasUnLieu, situer
@@ -1320,35 +1320,63 @@ def _images_douteuses() -> list[dict]:
             r = B().un(f"SELECT r.id, r.titre {ACTIVES} AND r.id = ?", rid)
             if r:
                 lignes = [l["nom"] for l in B().lire("SELECT nom FROM ligne WHERE recette_id = ? ORDER BY ordre", rid) if l["nom"]]
-                res.append({"type": "image", "id": i["empreinte"], "nom": i["nom"], "raison": i["raison"], "recette_id": rid,
+                res.append({"type": "image", "id": i["empreinte"], "nom": i["nom"], "raison": i["raison"], "famille": famille(i["raison"]), "recette_id": rid,
                             "recette_titre": r["titre"], "ingredients": lignes})
                 break
     return res
 
 
+def _trancher_images(empreintes: list[str], action: str) -> dict:
+    """« Garder », « Refaire » ou « Retirer » des images douteuses. Celles qui n'attendent plus de réponse sont sautées."""
+    if action not in ("garder", "refaire", "retirer"):
+        raise HTTPException(400, "Réponse inconnue.")
+    if action == "refaire" and not ETAT["cfg"].images_url:
+        raise HTTPException(409, "Le moteur d'images du PC n'est pas réglé dans la stack.")
+    faites, impossibles, a_refaire, fichiers = 0, 0, [], []
+    with B().transaction() as cnx:
+        for empreinte in dict.fromkeys(empreintes):
+            i = B().un("SELECT * FROM illustration WHERE empreinte = ? AND controle = 'douteuse'", empreinte)
+            if not i:
+                continue
+            ids = [r for r in json.loads(i["recettes"]) if B().un("SELECT 1 FROM recette WHERE id = ?", r)]
+            if action == "garder":
+                cnx.execute("UPDATE illustration SET controle = 'gardee', recettes = '[]' WHERE empreinte = ?", (empreinte,))
+                cnx.executemany("UPDATE recette SET illustration = ? WHERE id = ? AND illustration IS NULL", [(i["nom"], r) for r in ids])
+            elif action == "refaire":
+                bonne = next((r for r in ids if (d := _demande_illustration(r)) and d.empreinte == empreinte), None)
+                if bonne is None:
+                    impossibles += 1
+                    continue
+                cnx.execute("UPDATE illustration SET controle = 'a-refaire' WHERE empreinte = ?", (empreinte,))
+                a_refaire.append(bonne)
+            else:
+                cnx.execute("DELETE FROM illustration WHERE empreinte = ?", (empreinte,))
+                fichiers.append(i["nom"])
+            faites += 1
+    if a_refaire:
+        ETAT["images"].demander(a_refaire, lot=True, suite=True)
+    for nom in fichiers:
+        (ETAT["cfg"].data / "illustrations" / f"{nom}.webp").unlink(missing_ok=True)
+    return {"faites": faites, "impossibles": impossibles}
+
+
+@app.post("/api/images/douteuses")
+def trancher_images(corps: dict = Body(...)):
+    """0.35.0 : une seule réponse pour toutes les images cochées dans À traiter."""
+    empreintes = corps.get("images")
+    if not isinstance(empreintes, list) or not empreintes or not all(isinstance(e, str) for e in empreintes):
+        raise HTTPException(400, "Aucune image cochée.")
+    return _trancher_images(empreintes, corps.get("action"))
+
+
 @app.post("/api/images/douteuses/{empreinte}")
 def trancher_image(empreinte: str, corps: dict = Body(...)):
-    """« Garder », « Refaire » ou « Retirer » une image douteuse."""
-    i = B().un("SELECT * FROM illustration WHERE empreinte = ? AND controle = 'douteuse'", empreinte)
-    if not i:
+    """La même chose pour une seule image."""
+    r = _trancher_images([empreinte], corps.get("action"))
+    if r["impossibles"]:
+        raise HTTPException(409, "Cette image ne peut plus être refaite d'ici : ouvre la fiche du cocktail.")
+    if not r["faites"]:
         raise HTTPException(404, "Cette image n'attend plus de réponse.")
-    ids = [r for r in json.loads(i["recettes"]) if B().un("SELECT 1 FROM recette WHERE id = ?", r)]
-    action = corps.get("action")
-    if action == "garder":
-        with B().transaction() as cnx:
-            cnx.execute("UPDATE illustration SET controle = 'gardee', recettes = '[]' WHERE empreinte = ?", (empreinte,))
-            cnx.executemany("UPDATE recette SET illustration = ? WHERE id = ? AND illustration IS NULL", [(i["nom"], r) for r in ids])
-    elif action == "refaire":
-        bonne = next((r for r in ids if (d := _demande_illustration(r)) and d.empreinte == empreinte), None)
-        if not ETAT["cfg"].images_url or bonne is None:
-            raise HTTPException(409, "Cette image ne peut plus être refaite d'ici : ouvre la fiche du cocktail.")
-        B().ecrire("UPDATE illustration SET controle = 'a-refaire' WHERE empreinte = ?", empreinte)
-        ETAT["images"].demander([bonne], lot=True, suite=True)
-    elif action == "retirer":
-        B().ecrire("DELETE FROM illustration WHERE empreinte = ?", empreinte)
-        (ETAT["cfg"].data / "illustrations" / f"{i['nom']}.webp").unlink(missing_ok=True)
-    else:
-        raise HTTPException(400, "Réponse inconnue.")
     return {"ok": True}
 
 

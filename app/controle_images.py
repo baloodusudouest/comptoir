@@ -52,7 +52,9 @@ def _lettres(texte: str) -> str:
 
 
 def juger(consigne: str, vu: dict, cadre: bool) -> list[str]:
-    """Les raisons de douter, en français ; liste vide : l'image est bonne."""
+    """Les raisons de douter, en français ; liste vide : l'image est bonne.
+    Une bouteille de plus quand on en demandait au moins deux n'est pas une raison (0.35.0) : avec une mignonnette, l'IA en compte
+    presque toujours une de trop (316 des 355 images douteuses du 02/01/2027, les quatre regardées à l'œil étaient justes)."""
     a, raisons = attendu(consigne), []
     lu = _lettres(" ".join(vu["words"]))
     manque = [m for m in a["mots"] if _lettres(m) not in lu]
@@ -60,13 +62,21 @@ def juger(consigne: str, vu: dict, cadre: bool) -> list[str]:
         raisons.append(f"étiquette mal écrite ou illisible : {', '.join(manque)}")
     if not a["mots"] and lu:
         raisons.append("du texte sur l'image")
-    if vu["bottles"] != a["bouteilles"]:
+    if vu["bottles"] != a["bouteilles"] and not (a["bouteilles"] >= 2 and vu["bottles"] == a["bouteilles"] + 1):
         raisons.append(f"{vu['bottles']} bouteille{'s' if vu['bottles'] > 1 else ''} au lieu de {a['bouteilles']}")
     if a["couleurs"] and vu["drink_color"] not in a["couleurs"]:
         raisons.append(f"boisson {COULEURS[vu['drink_color']]}")
     if cadre:
         raisons.append("cadre blanc")
     return raisons
+
+
+def famille(raison: str) -> str:
+    """Pour trier les images douteuses : « bouteille » (une de trop, et rien d'autre), sinon le défaut le plus gênant."""
+    if re.fullmatch(r"(\d+) bouteilles? au lieu de (\d+)", raison):
+        vues, voulues = map(int, re.findall(r"\d+", raison))
+        return "bouteille" if vues == voulues + 1 else "autre"
+    return "etiquette" if "étiquette" in raison else "couleur" if "boisson " in raison else "autre"
 
 
 class Controleur:

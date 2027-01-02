@@ -878,9 +878,50 @@ def test_lancer_le_pc_depuis_images(navigateur, adresse, taille):
     page.wait_for_timeout(300)
     sans_debordement(page)
     page.screenshot(path=f"/tmp/douteuses-{taille}.png")
-    n = page.locator("ul[aria-label='Liste à traiter'] > li").count()
-    page.get_by_role("button", name="Garder").first.click()
-    page.wait_for_function("n => document.querySelectorAll(\"ul[aria-label='Liste à traiter'] > li\").length < n", arg=n)
+    n = page.locator("ul[aria-label='Images douteuses'] > li").count()
+    page.locator("ul[aria-label='Images douteuses'] input").first.check()
+    page.get_by_role("button", name="Garder").click()
+    page.wait_for_function("n => document.querySelectorAll(\"ul[aria-label='Images douteuses'] > li\").length < n", arg=n)
+    assert erreurs == []
+    page.close()
+
+
+@pytest.mark.parametrize("taille", TAILLES)
+def test_trier_les_images_douteuses_par_lot(navigateur, adresse, taille):
+    """0.35.0 : filtrer, tout cocher, décocher les ratées, garder le reste d'un coup ; le filtre vide les cases."""
+    images = [{"type": "image", "id": f"{n:020x}", "nom": f"{n:020x}-1", "recette_id": n, "recette_titre": f"Cocktail {n}", "ingredients": ["gin", "triple sec"],
+               "raison": "3 bouteilles au lieu de 2" if n <= 130 else "boisson verte", "famille": "bouteille" if n <= 130 else "couleur"} for n in range(1, 141)]
+    page, erreurs = ouvrir(navigateur, adresse, taille)
+    page.route(re.compile("/api/illustrations/"), lambda r: r.fulfill(status=200, content_type="image/svg+xml", body='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><rect width="9" height="9" fill="#764"/></svg>'))
+    page.route(re.compile("/api/a-traiter$"), lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"tuiles": [{"type": "image", "nom": "Images douteuses", "nombre": len(images)}], "elements": images})))
+    envois = []
+
+    def repondre(r):
+        envois.append(json.loads(r.request.post_data))
+        images[:] = [i for i in images if i["id"] not in envois[-1]["images"]]
+        r.fulfill(status=200, content_type="application/json", body=json.dumps({"faites": len(envois[-1]["images"]), "impossibles": 0}))
+    page.route(re.compile("/api/images/douteuses$"), repondre)
+    page.goto(adresse + "/#/a-traiter/image")
+    cartes = page.locator("ul[aria-label='Images douteuses'] > li")
+    cartes.nth(59).wait_for()
+    assert cartes.count() == 60
+    page.get_by_role("button", name=re.compile("^Seulement une bouteille de trop")).click()
+    page.get_by_role("button", name="Tout cocher (130)").click()
+    page.get_by_label("Cocher Cocktail 2", exact=True).uncheck()
+    page.get_by_role("button", name="Page suivante").click()
+    page.get_by_label("Cocher Cocktail 61", exact=True).uncheck()
+    reponse = page.get_by_role("region", name="Réponse pour les images cochées")
+    assert "128" in reponse.inner_text()
+    sans_debordement(page)
+    if os.environ.get("COMPTOIR_CAPTURES"):
+        page.screenshot(path=f"{os.environ['COMPTOIR_CAPTURES']}/tri-{taille}.png")
+    # La barre du téléphone ne couvre pas la réponse : un vrai clic passe
+    reponse.get_by_role("button", name="Garder").click()
+    page.get_by_text("128 images gardées.").wait_for()
+    assert envois[0]["action"] == "garder" and len(envois[0]["images"]) == 128 and f"{2:020x}" not in envois[0]["images"]
+    page.get_by_role("button", name="Tout cocher (2)").click()
+    page.get_by_role("button", name=re.compile("^Toutes")).click()
+    assert reponse.count() == 0 and cartes.count() == 12
     assert erreurs == []
     page.close()
 
